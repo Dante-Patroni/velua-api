@@ -94,6 +94,16 @@ Mercado Pago, no el del aviso:
 | Pedido pendiente o rechazado | `approved` + `accredited` aprueba; `rejected` rechaza; en curso y `cancelled` se ignoran | — | todo lo demás, incluido `approved` + `partially_refunded` (no aprueba) |
 | Pedido cancelado o devuelto | `approved` + `accredited` (REQUIERE_REVISION, como siempre) | todo lo demás | — |
 
+Dos casos más (fila 15, 01/12):
+
+- **Un pago acreditado por otro monto u otra moneda** no aprueba el pedido, pero
+  tampoco queda solo en el log: en un pedido abierto (pendiente, rechazado o
+  aprobado) se revisa y bloquea, con el importe cobrado y el total en el motivo; en
+  uno cancelado o devuelto se anota en el historial.
+- **Un pedido aprobado sin el pago que lo aprobó registrado** (`mp_payment_id`
+  vacío; hoy ningún camino del código lo produce): como no se sabe qué pago lo
+  respalda, todo lo que no sea `approved` + `accredited` se revisa.
+
 "Se revisa y bloquea" escribe `revision_pago_desde` y `revision_pago_clave` junto
 con un evento, en la misma transacción. Mientras haya una revisión, el pedido no
 avanza en la preparación (409 `REVISION_DE_PAGO_PENDIENTE`) y, si todavía vencía,

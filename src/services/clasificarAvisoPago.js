@@ -64,6 +64,14 @@ function clasificarAvisoPago({ pago, pedido }) {
   }
 
   if (pedido.estadoPago === "aprobado") {
+    // Un pedido de Mercado Pago aprobado tiene que tener el pago que lo aprobó. Si no
+    // lo tiene (hoy ningún camino del código lo produce), no se puede saber si este
+    // pago es el que lo respalda: todo lo que no sea acreditado se revisa.
+    const sinRespaldoRegistrado = pedido.mpPaymentId === null || pedido.mpPaymentId === undefined;
+    if (sinRespaldoRegistrado && !estaAcreditado(pago)) {
+      return { accion: "revisar", motivo: "APROBADO_SIN_PAGO_REGISTRADO" };
+    }
+
     const esElRespaldo =
       pedido.mpPaymentId !== null &&
       pedido.mpPaymentId !== undefined &&
@@ -96,4 +104,4 @@ function clasificarAvisoPago({ pago, pedido }) {
   return { accion: "revisar", motivo: "PEDIDO_EN_ESTADO_DESCONOCIDO" };
 }
 
-module.exports = { clasificarAvisoPago, estaAcreditado, EN_CURSO, OTRO_PAGO_SIN_COBRO };
+module.exports = { clasificarAvisoPago, estaAcreditado, EN_CURSO, OTRO_PAGO_SIN_COBRO, CERRADOS };
