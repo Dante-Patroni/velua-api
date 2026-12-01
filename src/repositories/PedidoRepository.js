@@ -64,8 +64,9 @@ class PedidoRepository {
 
   /**
    * @description Lista pedidos para el panel, del más nuevo al más viejo.
-   * @param {{estadoPago: string|null, estadoPedido: string|null, pagina: number,
-   *   limite: number}} _filtros - Filtros y página.
+   * @param {{estadoPago: string|null, estadoPedido: string|null, avisoVencido: boolean,
+   *   ahora: Date, pagina: number, limite: number}} _filtros - Filtros y página.
+   *   `ahora` es el momento con el que se decide avisoVencido.
    * @returns {Promise<{filas: Object[], total: number}>} Una página y el total.
    */
   async listarParaPanel(_filtros) {
@@ -235,13 +236,14 @@ class PedidoTransaccion {
   }
 
   /**
-   * @description Guarda cuándo se avisó que la clienta transfirió. Solo lo llama
-   * PedidoEstadoService.registrarAviso.
+   * @description Guarda cuándo se avisó que la clienta transfirió y el plazo que
+   * abre el aviso. Solo lo llama PedidoEstadoService.registrarAviso.
    * @param {number} _pedidoId - Id del pedido.
    * @param {Date} _fecha - Momento del aviso.
+   * @param {Date} _expiraEn - Plazo nuevo para que la dueña decida.
    * @returns {Promise<void>}
    */
-  async guardarAviso(_pedidoId, _fecha) {
+  async guardarAviso(_pedidoId, _fecha, _expiraEn) {
     throw new Error("Metodo guardarAviso no implementado");
   }
 }

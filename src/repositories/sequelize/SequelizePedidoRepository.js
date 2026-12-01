@@ -3,6 +3,21 @@ const { Op } = require("sequelize");
 const { PedidoRepository, PedidoTransaccion } = require("../PedidoRepository");
 const { ESTADOS_PAGO_VENCIBLES } = require("../../services/transicionesPedido");
 
+/**
+ * @description Condición de "aviso vencido" para el filtro del panel. Es la misma
+ * regla que avisoVencido (PedidoEstadoService), escrita como WHERE: pago pendiente
+ * o rechazado, pedido sin cancelar, con aviso y con `expiraEn <= ahora` (el mismo
+ * borde). tests/repositories/avisoVencido.test.js compara las dos.
+ * @param {Date} ahora - Momento de referencia.
+ * @returns {Object} Condición para el `where` de Sequelize.
+ */
+const condicionAvisoVencido = (ahora) => ({
+  estadoPago: { [Op.in]: ESTADOS_PAGO_VENCIBLES },
+  estadoPedido: { [Op.ne]: "cancelado" },
+  comprobanteInformadoEn: { [Op.ne]: null },
+  expiraEn: { [Op.lte]: ahora },
+});
+
 /** Índice único de la clave de idempotencia (migración 20261111000001). */
 const INDICE_CLAVE_VENTA = "ux_pedidos_clave_venta";
 
@@ -279,15 +294,17 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
   }
 
   /**
-   * @description Guarda cuándo se avisó que la clienta transfirió. Como
-   * guardarSeguimiento, arma el objeto acá: no puede tocar otra columna.
+   * @description Guarda cuándo se avisó que la clienta transfirió y el plazo que
+   * abre el aviso. Como guardarSeguimiento, arma el objeto acá: no puede tocar
+   * otra columna.
    * @param {number} pedidoId - Id del pedido.
    * @param {Date} fecha - Momento del aviso.
+   * @param {Date} expiraEn - Plazo nuevo para que la dueña decida.
    * @returns {Promise<void>}
    */
-  async guardarAviso(pedidoId, fecha) {
+  async guardarAviso(pedidoId, fecha, expiraEn) {
     await this.models.Pedido.update(
-      { comprobanteInformadoEn: fecha },
+      { comprobanteInformadoEn: fecha, expiraEn },
       { where: { id: pedidoId }, transaction: this.t }
     );
   }
@@ -351,14 +368,17 @@ class SequelizePedidoRepository extends PedidoRepository {
   /**
    * @description Lista pedidos para el panel. Pide a la base solo las columnas de
    * la lista: los datos de contacto no salen de MySQL si no hacen falta.
-   * @param {{estadoPago: string|null, estadoPedido: string|null, pagina: number,
-   *   limite: number}} filtros - Filtros y página.
+   * `comprobanteInformadoEn` se pide para calcular avisoVencido, no se muestra.
+   * @param {{estadoPago: string|null, estadoPedido: string|null, avisoVencido: boolean,
+   *   ahora: Date, pagina: number, limite: number}} filtros - Filtros y página.
    * @returns {Promise<{filas: Object[], total: number}>} Una página y el total.
    */
-  async listarParaPanel({ estadoPago, estadoPedido, pagina, limite }) {
+  async listarParaPanel({ estadoPago, estadoPedido, avisoVencido, ahora, pagina, limite }) {
     const where = {};
     if (estadoPago) where.estadoPago = estadoPago;
     if (estadoPedido) where.estadoPedido = estadoPedido;
+    // En un Op.and aparte: se suma a los otros filtros sin pisar sus claves.
+    if (avisoVencido === true) where[Op.and] = [condicionAvisoVencido(ahora)];
 
     const { rows, count } = await this.models.Pedido.findAndCountAll({
       attributes: [
@@ -372,6 +392,7 @@ class SequelizePedidoRepository extends PedidoRepository {
         "estadoPedido",
         "metodoEntrega",
         "expiraEn",
+        "comprobanteInformadoEn",
       ],
       where,
       order: [

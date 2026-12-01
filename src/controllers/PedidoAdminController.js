@@ -24,12 +24,18 @@ class PedidoAdminController {
    */
   listar = async (req, res) => {
     try {
-      const { estadoPago, estadoPedido, pagina, limite } = matchedData(req, {
+      const { estadoPago, estadoPedido, avisoVencido, pagina, limite } = matchedData(req, {
         locations: ["query"],
       });
-      res
-        .status(200)
-        .json(await this.servicio.listar({ estadoPago, estadoPedido, pagina, limite }));
+      res.status(200).json(
+        await this.servicio.listar({
+          estadoPago,
+          estadoPedido,
+          avisoVencido: avisoVencido === "true",
+          pagina,
+          limite,
+        })
+      );
     } catch (error) {
       manejarErrorHttp(error, res);
     }

@@ -73,7 +73,9 @@ avisa a la clienta, y es una decisión de la dueña. Permisos `PAGOS_DEVOLVER` y
 
 **Una transferencia la aprueba solo la dueña.** No hay procesador que avise. El
 aviso de la clienta ("Ya transferí") no cambia el estado de pago: solo frena el
-vencimiento de la reserva. El pago pasa a `aprobado` recién cuando la dueña mira el
+vencimiento de la reserva. El aviso abre un plazo de 72 horas para que la dueña
+decida; si vence, el pedido no se cancela solo: queda como `avisoVencido` en el
+panel (docs/h4-checkout.md, refinamiento del 01/12). El pago pasa a `aprobado` recién cuando la dueña mira el
 banco y lo confirma desde el panel, con el permiso `PAGOS_CONFIRMAR`. Se puede
 confirmar sin aviso previo (la clienta transfirió y no avisó) y con la reserva
 vencida, mientras el pedido no esté cancelado.

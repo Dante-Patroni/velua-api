@@ -103,8 +103,9 @@ const PEDIDOS = [
     ],
   },
   {
-    // Pendiente con aviso y el plazo YA vencido: el job no lo tiene que cancelar,
-    // porque la clienta avisó que pagó. Es el caso que protege la decisión.
+    // Pendiente con aviso y el plazo del aviso YA vencido (aviso + 72 h): el job no
+    // lo tiene que cancelar, porque la clienta avisó que pagó. El panel lo muestra
+    // como avisoVencido: espera la decisión de la dueña.
     numero: "VEL-SEED3",
     cliente: { nombre: "Sofía Ramírez", email: "sofia@ejemplo.test", telefono: "358 498-1122" },
     entrega: { metodo: "envio", zona: "Provincia de Córdoba" },
@@ -119,12 +120,12 @@ const PEDIDOS = [
     pago: "pendiente",
     preparacion: "nuevo",
     items: [{ slug: "belle-ame", cantidad: 1 }],
-    hace: 50,
-    expiraEn: -2,
-    comprobanteHace: 45,
+    hace: 80,
+    expiraEn: -3,
+    comprobanteHace: 75,
     eventos: [
-      { campo: "pago", de: null, a: "pendiente", origen: "checkout", hace: 50 },
-      { campo: "aviso", de: null, a: "comprobante_informado", origen: "cliente", hace: 45 },
+      { campo: "pago", de: null, a: "pendiente", origen: "checkout", hace: 80 },
+      { campo: "aviso", de: null, a: "comprobante_informado", origen: "cliente", hace: 75 },
     ],
   },
   {

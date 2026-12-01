@@ -36,6 +36,17 @@ const validarListado = [
     .optional()
     .isIn(Object.keys(TRANSICIONES_PREPARACION))
     .withMessage("Estado de preparación no reconocido"),
+  // Lista cerrada de un solo valor: "true" activa el filtro. Cualquier otro valor
+  // ("false", "1", "TRUE") es un 400, no un filtro apagado en silencio. Repetido
+  // (?avisoVencido=true&avisoVencido=true) llega como lista, e isIn valida cada
+  // elemento: por eso primero se exige un solo texto.
+  query("avisoVencido")
+    .optional()
+    .custom((valor) => typeof valor === "string")
+    .withMessage("avisoVencido va una sola vez")
+    .bail()
+    .isIn(["true"])
+    .withMessage('avisoVencido solo admite "true"'),
   query("pagina").optional().isInt({ min: 1, max: 10000 }).withMessage("Página inválida").toInt(),
   query("limite")
     .optional()
@@ -105,7 +116,9 @@ const validarConfirmacionPago = [
  *     description: >
  *       Del más nuevo al más viejo. La lista muestra solo lo necesario para
  *       ubicar un pedido: los datos de contacto y la dirección van en el detalle.
- *       Máximo 50 por página.
+ *       Máximo 50 por página. Con avisoVencido=true, solo los pedidos que esperan
+ *       la decisión de la dueña: el panel los pide aparte y los muestra arriba,
+ *       así aparecen aunque haya más pedidos que el tamaño de la página.
  *     security:
  *       - cookieAuth: []
   *     parameters:
@@ -117,6 +130,14 @@ const validarConfirmacionPago = [
  *         name: estadoPedido
  *         schema:
  *           $ref: '#/components/schemas/EstadoPedido'
+ *       - in: query
+ *         name: avisoVencido
+ *         description: >
+ *           Solo los pedidos con aviso de transferencia cuyo plazo de 72 horas
+ *           venció, sin confirmar ni cancelar. Cualquier otro valor que "true" es 400.
+ *         schema:
+ *           type: string
+ *           enum: ["true"]
  *       - $ref: '#/components/parameters/Pagina'
  *       - $ref: '#/components/parameters/Limite'
  *     responses:

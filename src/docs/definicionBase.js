@@ -80,6 +80,11 @@ const CAMPOS_PEDIDO_PANEL = {
     nullable: true,
     description: "Hasta cuándo queda apartado el stock. Si venció lo dice estadoPago: no usar el reloj del navegador.",
   },
+  avisoVencido: {
+    type: "boolean",
+    description:
+      "true si la clienta avisó que transfirió, pasaron las 72 horas del aviso y el pago no se confirmó ni se canceló: espera la decisión de la dueña. El job no cancela estos pedidos. Lo calcula la API: no usar el reloj del navegador.",
+  },
 };
 
 module.exports = {

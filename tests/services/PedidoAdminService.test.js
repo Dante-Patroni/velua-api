@@ -1,6 +1,11 @@
 const { PedidoAdminService } = require("../../src/services/PedidoAdminService");
 
 const CREADO = new Date("2026-10-20T23:20:24.000Z");
+const AHORA = new Date("2026-10-25T12:00:00.000Z");
+const HORA = 60 * 60 * 1000;
+
+/** Servicio con el reloj fijo en AHORA. */
+const servicio = (repositorio) => new PedidoAdminService(repositorio, () => AHORA);
 
 /** Pedido tal como lo devuelve el repositorio, con ítems y eventos. */
 const PEDIDO = {
@@ -75,11 +80,13 @@ describe("PedidoAdminService.listar", () => {
   it("usa página 1 y 20 por página si no se piden otros", async () => {
     const repositorio = crearRepositorio();
 
-    const r = await new PedidoAdminService(repositorio).listar();
+    const r = await servicio(repositorio).listar();
 
     expect(repositorio.listarParaPanel).toHaveBeenCalledWith({
       estadoPago: null,
       estadoPedido: null,
+      avisoVencido: false,
+      ahora: AHORA,
       pagina: 1,
       limite: 20,
     });
@@ -89,9 +96,10 @@ describe("PedidoAdminService.listar", () => {
   it("pasa los filtros al repositorio", async () => {
     const repositorio = crearRepositorio();
 
-    await new PedidoAdminService(repositorio).listar({
+    await servicio(repositorio).listar({
       estadoPago: "pendiente",
       estadoPedido: "nuevo",
+      avisoVencido: true,
       pagina: 2,
       limite: 10,
     });
@@ -99,13 +107,15 @@ describe("PedidoAdminService.listar", () => {
     expect(repositorio.listarParaPanel).toHaveBeenCalledWith({
       estadoPago: "pendiente",
       estadoPedido: "nuevo",
+      avisoVencido: true,
+      ahora: AHORA,
       pagina: 2,
       limite: 10,
     });
   });
 
   it("la lista muestra lo mínimo: sin mail, teléfono, documento ni dirección", async () => {
-    const r = await new PedidoAdminService(crearRepositorio()).listar();
+    const r = await servicio(crearRepositorio()).listar();
 
     expect(r.datos).toEqual([
       {
@@ -119,14 +129,76 @@ describe("PedidoAdminService.listar", () => {
         estadoPedido: "nuevo",
         metodoEntrega: "envio",
         expiraEn: null,
+        avisoVencido: false,
       },
     ]);
+  });
+
+  it("el filtro y el campo usan el mismo instante del reloj", async () => {
+    const repositorio = crearRepositorio();
+    const reloj = jest.fn().mockReturnValueOnce(AHORA).mockReturnValue(new Date(0));
+
+    await new PedidoAdminService(repositorio, reloj).listar({ avisoVencido: true });
+
+    expect(reloj).toHaveBeenCalledTimes(1);
+    expect(repositorio.listarParaPanel.mock.calls[0][0].ahora).toBe(AHORA);
+  });
+});
+
+describe("PedidoAdminService: avisoVencido en la fila y en el detalle", () => {
+  /** Pedido por transferencia, pendiente, avisado y con el plazo del aviso vencido. */
+  const avisadoVencido = (cambios = {}) => ({
+    ...PEDIDO,
+    estadoPago: "pendiente",
+    estadoPedido: "nuevo",
+    comprobanteInformadoEn: new Date(AHORA.getTime() - 73 * HORA),
+    expiraEn: new Date(AHORA.getTime() - HORA),
+    ...cambios,
+  });
+
+  /**
+   * @description Lista y detalle de un solo pedido, con el reloj en AHORA.
+   * @param {Object} pedido - Pedido del repositorio.
+   * @returns {Promise<{fila: Object, detalle: Object}>}
+   */
+  const ver = async (pedido) => {
+    const repositorio = {
+      listarParaPanel: jest.fn().mockResolvedValue({ filas: [pedido], total: 1 }),
+      buscarParaPanel: jest.fn().mockResolvedValue(pedido),
+    };
+    const { datos } = await servicio(repositorio).listar();
+    return { fila: datos[0], detalle: await servicio(repositorio).detalle(pedido.id) };
+  };
+
+  it("avisado, sin confirmar y con el plazo vencido: true en la fila y en el detalle", async () => {
+    const { fila, detalle } = await ver(avisadoVencido());
+
+    expect(fila.avisoVencido).toBe(true);
+    expect(detalle.avisoVencido).toBe(true);
+  });
+
+  it.each([
+    ["confirmado (pago aprobado)", { estadoPago: "aprobado" }],
+    ["cancelado", { estadoPago: "cancelado", estadoPedido: "cancelado" }],
+    ["cancelado con el pago todavía pendiente", { estadoPedido: "cancelado" }],
+    ["devuelto", { estadoPago: "devuelto" }],
+  ])("%s, aunque tenga aviso y el plazo vencido: false", async (_caso, cambios) => {
+    const { fila, detalle } = await ver(avisadoVencido(cambios));
+
+    expect(fila.avisoVencido).toBe(false);
+    expect(detalle.avisoVencido).toBe(false);
+  });
+
+  it("sin aviso, con el plazo vencido: false (ese lo cancela el job)", async () => {
+    const { fila } = await ver(avisadoVencido({ comprobanteInformadoEn: null }));
+
+    expect(fila.avisoVencido).toBe(false);
   });
 });
 
 describe("PedidoAdminService.detalle", () => {
   it("devuelve contacto, entrega, totales con descuentos, ítems y eventos", async () => {
-    const r = await new PedidoAdminService(crearRepositorio()).detalle(7);
+    const r = await servicio(crearRepositorio()).detalle(7);
 
     expect(r.cliente).toEqual({
       nombre: "Ana Pérez",
@@ -172,13 +244,13 @@ describe("PedidoAdminService.detalle", () => {
       direccionCp: null,
     });
 
-    const r = await new PedidoAdminService(repositorio).detalle(7);
+    const r = await servicio(repositorio).detalle(7);
 
     expect(r.entrega).toEqual({ metodo: "retiro", zona: null, direccion: null, seguimiento: null });
   });
 
   it("no expone datos internos del procesador de pagos", async () => {
-    const r = await new PedidoAdminService(crearRepositorio()).detalle(7);
+    const r = await servicio(crearRepositorio()).detalle(7);
 
     expect(JSON.stringify(r)).not.toContain("pref-interna");
   });
@@ -187,6 +259,6 @@ describe("PedidoAdminService.detalle", () => {
     const repositorio = crearRepositorio();
     repositorio.buscarParaPanel.mockResolvedValue(null);
 
-    await expect(new PedidoAdminService(repositorio).detalle(999)).rejects.toThrow("NO_ENCONTRADO");
+    await expect(servicio(repositorio).detalle(999)).rejects.toThrow("NO_ENCONTRADO");
   });
 });
