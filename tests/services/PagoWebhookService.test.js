@@ -16,6 +16,8 @@ const pedido = (cambios = {}) => ({
   numero: "VEL-ABC234",
   medioPago: "mercadopago",
   total: "17000.00",
+  estadoPago: "pendiente",
+  mpPaymentId: null,
   ...cambios,
 });
 
@@ -26,7 +28,11 @@ const armar = ({
 } = {}) => {
   const procesadorPagos = { obtenerPago: jest.fn().mockResolvedValue(elPago) };
   const pedidoRepository = { buscarPorNumero: jest.fn().mockResolvedValue(elPedido) };
-  const pedidoEstadoService = { registrarResultadoPago: jest.fn().mockResolvedValue(registro) };
+  const pedidoEstadoService = {
+    registrarResultadoPago: jest.fn().mockResolvedValue(registro),
+    marcarRevisionPago: jest.fn().mockResolvedValue({ marcado: true, numero: "VEL-ABC234" }),
+    anotarPago: jest.fn().mockResolvedValue({ anotado: true, numero: "VEL-ABC234" }),
+  };
   const logger = { error: jest.fn() };
   const servicio = new PagoWebhookService({
     procesadorPagos,
@@ -64,8 +70,8 @@ describe("procesarNotificacion", () => {
     );
   });
 
-  it.each(["pending", "in_process", "cancelled", "refunded"])(
-    "un pago %s no mueve nada",
+  it.each(["pending", "in_process", "authorized"])(
+    "un pago %s (en curso) no mueve nada, ni busca el pedido",
     async (estado) => {
       const { servicio, pedidoRepository, pedidoEstadoService } = armar({
         elPago: pago({ estado }),
@@ -160,6 +166,8 @@ describe("aplicarPago", () => {
         numero: "VEL-UZQ4ZU",
         medioPago: "mercadopago",
         total: "8500.00",
+        estadoPago: "pendiente",
+        mpPaymentId: null,
       }),
     };
     const pedidoEstadoService = {
@@ -175,6 +183,7 @@ describe("aplicarPago", () => {
     const r = await servicio.aplicarPago({
       id: "182598690217",
       estado: "approved",
+      detalle: "accredited",
       referencia: "VEL-UZQ4ZU",
       monto: "8500.00",
       moneda: "ARS",
@@ -202,6 +211,8 @@ describe("aplicarPago", () => {
           numero: "VEL-UZQ4ZU",
           medioPago: "mercadopago",
           total: "8500.00",
+          estadoPago: "pendiente",
+          mpPaymentId: null,
         }),
       },
       pedidoEstadoService,
@@ -212,6 +223,7 @@ describe("aplicarPago", () => {
       {
         id: "1",
         estado: "approved",
+        detalle: "accredited",
         referencia: "VEL-UZQ4ZU",
         monto: "8500.00",
         moneda: "ARS",
@@ -236,6 +248,8 @@ describe("aplicarPago", () => {
           numero: "VEL-UZQ4ZU",
           medioPago: "mercadopago",
           total: "8500.00",
+          estadoPago: "aprobado",
+          mpPaymentId: "111",
         }),
       },
       pedidoEstadoService: {
@@ -249,6 +263,7 @@ describe("aplicarPago", () => {
     const r = await servicio.aplicarPago({
       id: "222",
       estado: "approved",
+      detalle: "accredited",
       referencia: "VEL-UZQ4ZU",
       monto: "8500.00",
       moneda: "ARS",

@@ -585,6 +585,145 @@ class PedidoEstadoService {
   }
 
   /**
+   * @description Marca un pedido para revisión de pago: un pago de Mercado Pago
+   * cambió de una forma que pone en duda el cobro (devuelto, devuelto en parte,
+   * contracargo, disputa, un estado desconocido). Mientras la marca esté, el
+   * pedido no se prepara ni se despacha (cambiarEstadoPreparacion).
+   *
+   * La marca y el evento se escriben en la misma transacción: si falla uno, no
+   * queda ninguno. Si el pedido todavía vence, deja de vencer: el stock queda
+   * apartado hasta que la dueña decida (mitigado por el panel y por t11).
+   *
+   * Idempotente por clave (pago, estado y detalle, tal como los devolvió la
+   * consulta a Mercado Pago): el mismo aviso repetido no escribe nada, ni siquiera
+   * después de que la dueña resolvió la revisión. Un estado nuevo del mismo pago
+   * (por ejemplo, de disputa a contracargo) vuelve a marcar.
+   *
+   * @param {number} pedidoId - Id del pedido.
+   * @param {Object} datos - Qué cambió.
+   * @param {string} datos.pagoId - Id del pago en Mercado Pago, ya saneado.
+   * @param {string} datos.estado - Estado del pago, ya saneado.
+   * @param {string} datos.detalle - Detalle del estado, ya saneado.
+   * @param {string} datos.motivo - Por qué se revisa (clasificarAvisoPago).
+   * @param {string} [datos.origen] - webhook, job o cliente.
+   * @returns {Promise<{marcado: boolean, numero?: string, motivo?: string}>}
+   *   marcado en true si escribió la marca; si no, NO_EXISTE o YA_MARCADO.
+   */
+  async marcarRevisionPago(pedidoId, { pagoId, estado, detalle, motivo, origen = "webhook" }) {
+    const clave = `${pagoId}:${estado}:${detalle}`;
+    const resultado = await this.repositorio.transaccion(async (tx) => {
+      const pedido = await tx.bloquearPedido(pedidoId);
+      if (!pedido) {
+        return { marcado: false, motivo: "NO_EXISTE" };
+      }
+      if (pedido.revisionPagoClave === clave) {
+        return { marcado: false, numero: pedido.numero, motivo: "YA_MARCADO" };
+      }
+
+      const ahora = this.ahora();
+      await tx.guardarRevisionPago(pedido.id, {
+        desde: pedido.revisionPagoDesde ?? ahora,
+        clave,
+      });
+      if (pedido.expiraEn && ESTADOS_PAGO_VENCIBLES.includes(pedido.estadoPago)) {
+        await tx.guardarDatosPago(pedido.id, { expiraEn: null });
+      }
+      await tx.registrarEvento({
+        pedidoId: pedido.id,
+        campo: "pago",
+        estadoAnterior: pedido.estadoPago,
+        estadoNuevo: pedido.estadoPago,
+        origen,
+        detalle: `Requiere revisión de pago, no se prepara hasta resolverla: pago ${pagoId} ${estado}/${detalle} (${motivo})`,
+      });
+
+      return { marcado: true, numero: pedido.numero };
+    });
+
+    return resultado;
+  }
+
+  /**
+   * @description Anota en el historial un cambio de un pago que no pone en duda el
+   * cobro del pedido: por ejemplo, el pago duplicado que la dueña devolvió. No
+   * marca ni bloquea nada. Idempotente: el mismo aviso no se anota dos veces.
+   * @param {number} pedidoId - Id del pedido.
+   * @param {{pagoId: string, estado: string, detalle: string, origen?: string}} datos
+   *   - Pago ya saneado y quién lo informa.
+   * @returns {Promise<{anotado: boolean, numero?: string, motivo?: string}>}
+   *   anotado en true si escribió el evento; si no, NO_EXISTE o YA_ANOTADO.
+   */
+  async anotarPago(pedidoId, { pagoId, estado, detalle, origen = "webhook" }) {
+    const texto = `Cambio en otro pago, no bloquea el pedido: pago ${pagoId} ${estado}/${detalle}`;
+    const resultado = await this.repositorio.transaccion(async (tx) => {
+      const pedido = await tx.bloquearPedido(pedidoId);
+      if (!pedido) {
+        return { anotado: false, motivo: "NO_EXISTE" };
+      }
+      if (await tx.existeEvento(pedido.id, texto)) {
+        return { anotado: false, numero: pedido.numero, motivo: "YA_ANOTADO" };
+      }
+      await tx.registrarEvento({
+        pedidoId: pedido.id,
+        campo: "pago",
+        estadoAnterior: pedido.estadoPago,
+        estadoNuevo: pedido.estadoPago,
+        origen,
+        detalle: texto,
+      });
+      return { anotado: true, numero: pedido.numero };
+    });
+
+    return resultado;
+  }
+
+  /**
+   * @description La dueña resuelve una revisión de pago desde el panel: saca el
+   * bloqueo de la preparación. **No cambia el estado del pago**: cancelar o
+   * devolver plata siguen siendo acciones aparte, también decididas por una
+   * persona. La clave de la revisión se conserva, así el mismo aviso repetido no
+   * vuelve a marcar el pedido.
+   * @param {number} pedidoId - Id del pedido.
+   * @param {Object} resolucion - Datos de la resolución.
+   * @param {string} resolucion.motivo - Qué se verificó, para el historial. Obligatorio.
+   * @param {number} resolucion.usuarioId - Quién resuelve.
+   * @returns {Promise<{resuelto: boolean, numero: string, motivo?: string}>}
+   *   motivo SIN_REVISION si el pedido no tenía una revisión pendiente.
+   * @throws {Error} DATOS_INVALIDOS, NO_ENCONTRADO
+   */
+  async resolverRevisionPago(pedidoId, { motivo, usuarioId }) {
+    const motivoLimpio = sinPuntosFinales(String(motivo ?? "").trim());
+    if (motivoLimpio.length === 0) {
+      throw new Error("DATOS_INVALIDOS");
+    }
+
+    const resultado = await this.repositorio.transaccion(async (tx) => {
+      const pedido = await tx.bloquearPedido(pedidoId);
+      if (!pedido) {
+        throw new Error("NO_ENCONTRADO");
+      }
+      const { numero } = pedido;
+      if (!pedido.revisionPagoDesde) {
+        return { resuelto: false, numero, motivo: "SIN_REVISION" };
+      }
+
+      await tx.guardarRevisionPago(pedido.id, { desde: null, clave: pedido.revisionPagoClave });
+      await tx.registrarEvento({
+        pedidoId: pedido.id,
+        campo: "pago",
+        estadoAnterior: pedido.estadoPago,
+        estadoNuevo: pedido.estadoPago,
+        origen: "panel",
+        usuarioId,
+        detalle: `Revisión de pago resuelta, se puede preparar. Motivo: ${motivoLimpio}.`,
+      });
+      return { resuelto: true, numero };
+    });
+
+    return resultado;
+  }
+
+  /**
    * @description Avanza la preparación de un pedido desde el panel.
    *
    * Reglas de docs/maquina-estados.md: solo se avanza con el pago aprobado, y a
@@ -597,7 +736,8 @@ class PedidoEstadoService {
    * @param {string|null} [cambio.seguimiento] - Código del correo, ya validado.
    * @param {number} cambio.usuarioId - Quién lo hace, para la bitácora.
    * @returns {Promise<{cambiado: boolean, numero: string, motivo?: string}>} Si el estado cambió y el número del pedido; motivo YA_REGISTRADO si ya estaba en ese estado.
-   * @throws {Error} NO_ENCONTRADO, TRANSICION_INVALIDA, PAGO_NO_APROBADO, SEGUIMIENTO_REQUERIDO
+   * @throws {Error} NO_ENCONTRADO, REVISION_DE_PAGO_PENDIENTE, TRANSICION_INVALIDA,
+   *   PAGO_NO_APROBADO, SEGUIMIENTO_REQUERIDO
    */
   async cambiarEstadoPreparacion(pedidoId, { hacia, seguimiento = null, usuarioId }) {
     if (!AVANCES_PREPARACION.includes(hacia)) {
@@ -613,6 +753,12 @@ class PedidoEstadoService {
 
       if (pedido.estadoPedido === hacia) {
         return { cambiado: false, numero, motivo: "YA_REGISTRADO" };
+      }
+      // Antes que cualquier otra regla: con el pago en revisión (devuelto, en
+      // disputa, un estado desconocido) no se prepara ni se despacha, hasta que
+      // una persona resuelva la revisión (threat model de pagos, fila 2).
+      if (pedido.revisionPagoDesde) {
+        throw new Error("REVISION_DE_PAGO_PENDIENTE");
       }
       validarTransicion("preparacion", pedido.estadoPedido, hacia);
       if (pedido.estadoPago !== "aprobado") {

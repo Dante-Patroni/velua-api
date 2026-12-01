@@ -80,6 +80,29 @@ banco y lo confirma desde el panel, con el permiso `PAGOS_CONFIRMAR`. Se puede
 confirmar sin aviso previo (la clienta transfirió y no avisó) y con la reserva
 vencida, mientras el pedido no esté cancelado.
 
+## Revisión de pago (Mercado Pago, 01/12)
+
+Threat model de pagos, filas 1 y 2; diseño aprobado por el mentor de seguridad.
+Cada pago que informa Mercado Pago se clasifica según su estado **y** según qué es
+para el pedido (`clasificarAvisoPago`), con el estado que devuelve la consulta a
+Mercado Pago, no el del aviso:
+
+| Situación | Normal | Se anota, sin bloquear | Se revisa y bloquea |
+|---|---|---|---|
+| Pedido aprobado, el pago que lo respalda (`mp_payment_id`) | `approved` + `accredited` | — | todo lo demás, incluidos `cancelled` y `rejected` |
+| Pedido aprobado, otro pago (por ejemplo, el duplicado) | `approved` + `accredited` (cobro duplicado, como siempre) | `refunded`, `cancelled`, `rejected` | `charged_back`, `in_mediation` y cualquier otro estado |
+| Pedido pendiente o rechazado | `approved` + `accredited` aprueba; `rejected` rechaza; en curso y `cancelled` se ignoran | — | todo lo demás, incluido `approved` + `partially_refunded` (no aprueba) |
+| Pedido cancelado o devuelto | `approved` + `accredited` (REQUIERE_REVISION, como siempre) | todo lo demás | — |
+
+"Se revisa y bloquea" escribe `revision_pago_desde` y `revision_pago_clave` junto
+con un evento, en la misma transacción. Mientras haya una revisión, el pedido no
+avanza en la preparación (409 `REVISION_DE_PAGO_PENDIENTE`) y, si todavía vencía,
+deja de vencer: el stock queda apartado hasta que la dueña decide (riesgo
+mitigado por el panel y por t11, no cerrado). La clave evita que el mismo aviso
+vuelva a marcar el pedido, también después de resolverlo. La resuelve un admin
+(`PAGOS_CONFIRMAR`) con un motivo; resolver **no cambia el estado del pago**:
+cancelar o devolver plata son acciones aparte.
+
 ---
 
 ## 2. Estado de preparación

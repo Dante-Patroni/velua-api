@@ -102,6 +102,27 @@ class PedidoAdminController {
   };
 
   /**
+   * @description Resuelve una revisión de pago: saca el bloqueo de la preparación.
+   * Quién lo hace sale de la sesión, nunca del body.
+   * @param {import("express").Request} req - Request con el id y el motivo.
+   * @param {import("express").Response} res - Response de Express.
+   * @returns {Promise<void>}
+   */
+  resolverRevisionPago = async (req, res) => {
+    try {
+      const { id } = matchedData(req, { locations: ["params"] });
+      const { motivo } = matchedData(req, { locations: ["body"] });
+      const resultado = await this.estados.resolverRevisionPago(id, {
+        motivo,
+        usuarioId: req.usuario.id,
+      });
+      res.status(200).json(resultado);
+    } catch (error) {
+      manejarErrorHttp(error, res);
+    }
+  };
+
+  /**
    * @description Registra desde el panel que la clienta avisó una transferencia,
    * por ejemplo por WhatsApp. Quién lo hace sale de la sesión, nunca del body.
    * @param {import("express").Request} req - Request con el id del pedido.

@@ -130,6 +130,7 @@ describe("PedidoAdminService.listar", () => {
         metodoEntrega: "envio",
         expiraEn: null,
         avisoVencido: false,
+        revisionPagoDesde: null,
       },
     ]);
   });
@@ -187,6 +188,14 @@ describe("PedidoAdminService: avisoVencido en la fila y en el detalle", () => {
 
     expect(fila.avisoVencido).toBe(false);
     expect(detalle.avisoVencido).toBe(false);
+  });
+
+  it("una revisión de pago pendiente llega en la fila y en el detalle", async () => {
+    const desde = new Date(AHORA.getTime() - HORA);
+    const { fila, detalle } = await ver(avisadoVencido({ revisionPagoDesde: desde }));
+
+    expect(fila.revisionPagoDesde).toEqual(desde);
+    expect(detalle.revisionPagoDesde).toEqual(desde);
   });
 
   it("sin aviso, con el plazo vencido: false (ese lo cancela el job)", async () => {

@@ -294,6 +294,36 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
   }
 
   /**
+   * @description Guarda la marca de revisión de pago. Como guardarSeguimiento,
+   * arma el objeto acá: no puede tocar otra columna.
+   * @param {number} pedidoId - Id del pedido.
+   * @param {{desde: Date|null, clave: string|null}} revision - Desde cuándo está
+   *   marcado (null al resolver) y la clave del último pago que lo marcó.
+   * @returns {Promise<void>}
+   */
+  async guardarRevisionPago(pedidoId, { desde, clave }) {
+    await this.models.Pedido.update(
+      { revisionPagoDesde: desde, revisionPagoClave: clave },
+      { where: { id: pedidoId }, transaction: this.t }
+    );
+  }
+
+  /**
+   * @description Indica si el pedido ya tiene un evento con ese detalle exacto.
+   * Comparación por igualdad (sin LIKE), dentro de la transacción.
+   * @param {number} pedidoId - Id del pedido.
+   * @param {string} detalle - Detalle del evento.
+   * @returns {Promise<boolean>} true si ya existe.
+   */
+  async existeEvento(pedidoId, detalle) {
+    const cantidad = await this.models.PedidoEvento.count({
+      where: { pedidoId, detalle },
+      transaction: this.t,
+    });
+    return cantidad > 0;
+  }
+
+  /**
    * @description Guarda cuándo se avisó que la clienta transfirió y el plazo que
    * abre el aviso. Como guardarSeguimiento, arma el objeto acá: no puede tocar
    * otra columna.
@@ -393,6 +423,7 @@ class SequelizePedidoRepository extends PedidoRepository {
         "metodoEntrega",
         "expiraEn",
         "comprobanteInformadoEn",
+        "revisionPagoDesde",
       ],
       where,
       order: [

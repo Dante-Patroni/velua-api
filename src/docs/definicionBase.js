@@ -85,6 +85,13 @@ const CAMPOS_PEDIDO_PANEL = {
     description:
       "true si la clienta avisó que transfirió, pasaron las 72 horas del aviso y el pago no se confirmó ni se canceló: espera la decisión de la dueña. El job no cancela estos pedidos. Lo calcula la API: no usar el reloj del navegador.",
   },
+  revisionPagoDesde: {
+    type: "string",
+    format: "date-time",
+    nullable: true,
+    description:
+      "Desde cuándo un pago de Mercado Pago dejó el cobro en duda (devuelto, devuelto en parte, contracargo, disputa o un estado desconocido). Mientras no sea null, el pedido no se prepara ni se despacha: la dueña revisa y lo resuelve con POST /admin/pedidos/{id}/revision-pago/resolucion. Resolver no cambia el estado del pago.",
+  },
 };
 
 module.exports = {
@@ -1444,6 +1451,29 @@ module.exports = {
             example: "aprobado",
           },
           medioPago: { type: "string", enum: ["efectivo", "transferencia"] },
+        },
+      },
+      ResolucionRevisionEntrada: {
+        type: "object",
+        required: ["motivo"],
+        properties: {
+          motivo: {
+            type: "string",
+            minLength: 5,
+            maxLength: 500,
+            description:
+              "Qué se verificó en Mercado Pago, para el historial, sin contar los espacios de los extremos. No se le manda a la clienta.",
+            example: "La devolución fue del pago duplicado; el pago del pedido sigue acreditado",
+          },
+        },
+      },
+      ResolucionRevisionResultado: {
+        type: "object",
+        required: ["resuelto", "numero"],
+        properties: {
+          resuelto: { type: "boolean", description: "False si el pedido no tenía una revisión pendiente." },
+          numero: { type: "string", example: "VEL-4K7Q2X" },
+          motivo: { type: "string", enum: ["SIN_REVISION"], description: "Solo cuando resuelto es false." },
         },
       },
       CancelacionResultado: {

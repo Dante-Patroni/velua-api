@@ -83,6 +83,11 @@ module.exports = (sequelize) => {
 
       expiraEn: { type: DataTypes.DATE, allowNull: true },
       comprobanteInformadoEn: { type: DataTypes.DATE, allowNull: true },
+      // Revisión de pago (threat model de pagos, filas 1 y 2): desde cuándo un pago
+      // de Mercado Pago dejó el cobro en duda. Mientras no sea null, no se prepara.
+      revisionPagoDesde: { type: DataTypes.DATE, allowNull: true },
+      // Pago, estado y detalle que marcaron la última revisión: idempotencia.
+      revisionPagoClave: { type: DataTypes.STRING(130), allowNull: true },
       seguimiento: { type: DataTypes.STRING(120), allowNull: true },
       notasCliente: { type: DataTypes.STRING(500), allowNull: true },
       notasInternas: { type: DataTypes.STRING(500), allowNull: true },
