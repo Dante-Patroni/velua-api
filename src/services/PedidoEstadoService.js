@@ -11,6 +11,14 @@ const RESULTADOS_PAGO = Object.freeze(["aprobado", "rechazado"]);
 /** Desde dónde se puede avisar una transferencia: la clienta o la dueña. */
 const ORIGENES_AVISO = Object.freeze(["cliente", "panel"]);
 
+/**
+ * Plazo que abre el aviso de transferencia: la dueña tiene 72 horas desde el aviso
+ * para mirar el banco y decidir. Cubre un fin de semana (un aviso del viernes a la
+ * noche vence el lunes a la noche). Es un plazo para decidir, no para cancelar: el
+ * job nunca cancela un pedido avisado (ver avisoVencido).
+ */
+const PLAZO_AVISO_HORAS = 72;
+
 /** Estados de preparación a los que se avanza a mano desde el panel. */
 const AVANCES_PREPARACION = Object.freeze(["en_preparacion", "enviado", "entregado"]);
 
@@ -75,6 +83,45 @@ const estaVencido = (pedido, ahora) =>
   Boolean(pedido.expiraEn) &&
   new Date(pedido.expiraEn).getTime() <= ahora.getTime() &&
   !pedido.comprobanteInformadoEn;
+
+/**
+ * @description Indica si un pedido avisado se quedó sin plazo y espera que la dueña
+ * decida: confirmar el pago (miró el banco y entró) o cancelarlo (no entró).
+ *
+ * El job no cancela estos pedidos: pueden estar pagados, y cancelar es
+ * irreversible (el stock liberado se puede vender a otra clienta). Por eso el plazo
+ * del aviso solo marca el pedido; la decisión la toma una persona
+ * (docs/h4-checkout.md, refinamiento del 01/12).
+ *
+ * Es un dato calculado, sin columna: deja de valer solo cuando la dueña confirma o
+ * cancela. Usa la misma comparación de `expiraEn` que estaVencido (vencido en el
+ * mismo instante), y la misma que el filtro del panel
+ * (SequelizePedidoRepository.listarParaPanel).
+ *
+ * @param {Object} pedido - Pedido con estadoPago, estadoPedido, expiraEn y
+ *   comprobanteInformadoEn.
+ * @param {Date} ahora - Momento de referencia.
+ * @returns {boolean} true si requiere la decisión de la dueña.
+ */
+const avisoVencido = (pedido, ahora) =>
+  ESTADOS_PAGO_VENCIBLES.includes(pedido.estadoPago) &&
+  pedido.estadoPedido !== "cancelado" &&
+  Boolean(pedido.comprobanteInformadoEn) &&
+  Boolean(pedido.expiraEn) &&
+  new Date(pedido.expiraEn).getTime() <= ahora.getTime();
+
+/**
+ * @description Plazo de un pedido después del aviso: 72 horas desde el aviso, o el
+ * plazo que ya tenía si es mayor. El aviso nunca acorta una reserva.
+ * @param {Date|string|null} expiraEn - Plazo actual del pedido.
+ * @param {Date} ahora - Momento del aviso.
+ * @returns {Date} El plazo nuevo.
+ */
+const plazoTrasAviso = (expiraEn, ahora) => {
+  const conAviso = ahora.getTime() + PLAZO_AVISO_HORAS * 60 * 60 * 1000;
+  const actual = expiraEn ? new Date(expiraEn).getTime() : Number.NEGATIVE_INFINITY;
+  return new Date(Math.max(conAviso, actual));
+};
 
 /**
  * @description Cambia el estado de los pedidos pasando por la máquina de estados.
@@ -364,6 +411,11 @@ class PedidoEstadoService {
    * vencimiento, pero no aprueba el pago: eso lo hace la dueña después de mirar
    * el banco (docs/h4-checkout.md, decisiones del 31/10).
    *
+   * El aviso extiende el plazo **una sola vez**: 72 horas desde el aviso (o el
+   * plazo que ya tenía, si es mayor). Un segundo aviso no escribe nada, así que no
+   * lo vuelve a mover. Cuando vence, el pedido queda como avisoVencido: no se
+   * cancela solo, decide la dueña.
+   *
    * Lo usan los dos caminos: "Ya transferí" de la clienta (origen cliente) y el
    * aviso que registra la dueña desde el panel (origen panel). Las reglas viven
    * solo acá, y todo se decide con el pedido bloqueado.
@@ -406,8 +458,9 @@ class PedidoEstadoService {
       if (!pagable) {
         throw new Error("PEDIDO_NO_PAGABLE");
       }
-      // Antes que el vencimiento: un segundo aviso no escribe nada, aunque la
-      // reserva ya haya pasado (un pedido avisado no vence).
+      // Antes que el vencimiento: un segundo aviso no escribe nada, aunque el plazo
+      // ya haya pasado. Así el plazo se extiende una sola vez, y un pedido avisado
+      // nunca vuelve a "sin aviso" (el job no lo cancela).
       if (pedido.comprobanteInformadoEn) {
         return { registrado: false, numero, motivo: "YA_INFORMADO" };
       }
@@ -417,7 +470,7 @@ class PedidoEstadoService {
         throw new Error("PEDIDO_VENCIDO");
       }
 
-      await tx.guardarAviso(pedido.id, ahora);
+      await tx.guardarAviso(pedido.id, ahora, plazoTrasAviso(pedido.expiraEn, ahora));
       await tx.registrarEvento({
         pedidoId: pedido.id,
         campo: "aviso",
@@ -707,4 +760,4 @@ class PedidoEstadoService {
   }
 }
 
-module.exports = { PedidoEstadoService, estaVencido, AVANCES_PREPARACION, SEGUIMIENTO_VALIDO, sinPuntosFinales, };
+module.exports = { PedidoEstadoService, estaVencido, avisoVencido, PLAZO_AVISO_HORAS, AVANCES_PREPARACION, SEGUIMIENTO_VALIDO, sinPuntosFinales, };

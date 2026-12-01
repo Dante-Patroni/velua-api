@@ -1,13 +1,18 @@
+const { avisoVencido } = require("./PedidoEstadoService");
+
 /** Pedidos por página si no se pide otra cantidad. */
 const LIMITE_POR_DEFECTO = 20;
 
 /**
  * @description Fila de la lista del panel: solo lo necesario para ubicar un
  * pedido. Los datos de contacto y la dirección van solo en el detalle.
+ * `avisoVencido` lo calcula la API con su reloj: el panel no decide con el reloj
+ * del navegador.
  * @param {Object} p - Pedido del repositorio.
+ * @param {Date} ahora - Momento con el que se calcula avisoVencido.
  * @returns {Object} Fila para la lista.
  */
-const aFilaPanel = (p) => ({
+const aFilaPanel = (p, ahora) => ({
   id: p.id,
   numero: p.numero,
   creadoEn: p.creadoEn,
@@ -18,6 +23,7 @@ const aFilaPanel = (p) => ({
   estadoPedido: p.estadoPedido,
   metodoEntrega: p.metodoEntrega,
   expiraEn: p.expiraEn,
+  avisoVencido: avisoVencido(p, ahora),
 });
 
 /**
@@ -42,10 +48,11 @@ const direccionDe = (p) =>
  * sus descuentos, pago, ítems e historial. No incluye el id de preferencia de
  * Mercado Pago, que es un dato interno: solo dice si existe.
  * @param {Object} p - Pedido del repositorio, con items y eventos.
+ * @param {Date} ahora - Momento con el que se calcula avisoVencido.
  * @returns {Object} Detalle para el panel.
  */
-const aDetallePanel = (p) => ({
-  ...aFilaPanel(p),
+const aDetallePanel = (p, ahora) => ({
+  ...aFilaPanel(p, ahora),
   cliente: {
     nombre: p.clienteNombre,
     email: p.clienteEmail,
@@ -103,9 +110,11 @@ class PedidoAdminService {
   /**
    * @description Instancia el servicio.
    * @param {Object} pedidoRepository - Con listarParaPanel y buscarParaPanel.
+   * @param {() => Date} [ahora] - Reloj. Se inyecta para poder fijar la hora en los tests.
    */
-  constructor(pedidoRepository) {
+  constructor(pedidoRepository, ahora = () => new Date()) {
     this.repositorio = pedidoRepository;
+    this.ahora = ahora;
   }
 
   /**
@@ -113,6 +122,8 @@ class PedidoAdminService {
    * @param {Object} [filtros] - Filtros opcionales.
    * @param {string|null} [filtros.estadoPago] - Estado de pago.
    * @param {string|null} [filtros.estadoPedido] - Estado de preparación.
+   * @param {boolean} [filtros.avisoVencido] - Solo los avisos vencidos, los que
+   *   esperan la decisión de la dueña.
    * @param {number} [filtros.pagina] - Página, desde 1.
    * @param {number} [filtros.limite] - Pedidos por página.
    * @returns {Promise<{datos: Object[], meta: {pagina: number, limite: number, total: number}}>}
@@ -121,16 +132,25 @@ class PedidoAdminService {
   async listar({
     estadoPago = null,
     estadoPedido = null,
+    avisoVencido: soloAvisosVencidos = false,
     pagina = 1,
     limite = LIMITE_POR_DEFECTO,
   } = {}) {
+    // Un solo instante para el filtro y para el campo: un pedido que vence entre
+    // la consulta y el cálculo no puede quedar filtrado y marcado distinto.
+    const ahora = this.ahora();
     const { filas, total } = await this.repositorio.listarParaPanel({
       estadoPago,
       estadoPedido,
+      avisoVencido: soloAvisosVencidos,
+      ahora,
       pagina,
       limite,
     });
-    return { datos: filas.map(aFilaPanel), meta: { pagina, limite, total } };
+    return {
+      datos: filas.map((p) => aFilaPanel(p, ahora)),
+      meta: { pagina, limite, total },
+    };
   }
 
   /**
@@ -144,7 +164,7 @@ class PedidoAdminService {
     if (!pedido) {
       throw new Error("NO_ENCONTRADO");
     }
-    return aDetallePanel(pedido);
+    return aDetallePanel(pedido, this.ahora());
   }
 }
 

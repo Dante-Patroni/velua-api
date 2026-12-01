@@ -1746,7 +1746,8 @@
           "estadoPago",
           "estadoPedido",
           "metodoEntrega",
-          "expiraEn"
+          "expiraEn",
+          "avisoVencido"
         ],
         "properties": {
           "id": {
@@ -1800,6 +1801,10 @@
             "format": "date-time",
             "nullable": true,
             "description": "Hasta cuándo queda apartado el stock. Si venció lo dice estadoPago: no usar el reloj del navegador."
+          },
+          "avisoVencido": {
+            "type": "boolean",
+            "description": "true si la clienta avisó que transfirió, pasaron las 72 horas del aviso y el pago no se confirmó ni se canceló: espera la decisión de la dueña. El job no cancela estos pedidos. Lo calcula la API: no usar el reloj del navegador."
           }
         }
       },
@@ -1817,6 +1822,7 @@
           "estadoPedido",
           "metodoEntrega",
           "expiraEn",
+          "avisoVencido",
           "cliente",
           "entrega",
           "totales",
@@ -1878,6 +1884,10 @@
             "format": "date-time",
             "nullable": true,
             "description": "Hasta cuándo queda apartado el stock. Si venció lo dice estadoPago: no usar el reloj del navegador."
+          },
+          "avisoVencido": {
+            "type": "boolean",
+            "description": "true si la clienta avisó que transfirió, pasaron las 72 horas del aviso y el pago no se confirmó ni se canceló: espera la decisión de la dueña. El job no cancela estos pedidos. Lo calcula la API: no usar el reloj del navegador."
           },
           "cliente": {
             "type": "object",
@@ -2882,7 +2892,7 @@
           "Pedidos"
         ],
         "summary": "Avisar que se hizo la transferencia (\"Ya transferí\")",
-        "description": "Para un pedido por transferencia con el pago pendiente o rechazado y la reserva vigente. Frena el vencimiento hasta que la dueña confirme el pago o cancele el pedido; no aprueba el pago. Sin cuerpo: el comprobante se manda por WhatsApp. Publico: el numero funciona como llave. Tiene su propio limite, 20 por hora por IP, separado del de crear y pagar.\nRepetir el aviso responde lo mismo y no cambia nada.\n",
+        "description": "Para un pedido por transferencia con el pago pendiente o rechazado y la reserva vigente. Extiende la reserva una sola vez: 72 horas desde el aviso (expiraEn cambia). Si vence sin que la dueña confirme el pago, el pedido no se cancela solo: espera su decisión. No aprueba el pago. Sin cuerpo: el comprobante se manda por WhatsApp. Publico: el numero funciona como llave. Tiene su propio limite, 20 por hora por IP, separado del de crear y pagar.\nRepetir el aviso responde lo mismo y no cambia nada.\n",
         "parameters": [
           {
             "name": "numero",
@@ -4260,7 +4270,7 @@
           "Admin - Pedidos"
         ],
         "summary": "Listar los pedidos",
-        "description": "Del más nuevo al más viejo. La lista muestra solo lo necesario para ubicar un pedido: los datos de contacto y la dirección van en el detalle. Máximo 50 por página.\n",
+        "description": "Del más nuevo al más viejo. La lista muestra solo lo necesario para ubicar un pedido: los datos de contacto y la dirección van en el detalle. Máximo 50 por página. Con avisoVencido=true, solo los pedidos que esperan la decisión de la dueña: el panel los pide aparte y los muestra arriba, así aparecen aunque haya más pedidos que el tamaño de la página.\n",
         "security": [
           {
             "cookieAuth": []
@@ -4279,6 +4289,17 @@
             "name": "estadoPedido",
             "schema": {
               "$ref": "#/components/schemas/EstadoPedido"
+            }
+          },
+          {
+            "in": "query",
+            "name": "avisoVencido",
+            "description": "Solo los pedidos con aviso de transferencia cuyo plazo de 72 horas venció, sin confirmar ni cancelar. Cualquier otro valor que \"true\" es 400.\n",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
             }
           },
           {

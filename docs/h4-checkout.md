@@ -180,14 +180,17 @@ Hay tres hechos distintos: la clienta **hizo el pedido**, la clienta **avisó qu
 
 | Situación | Qué pasa |
 |---|---|
-| La clienta aprieta "Ya transferí" | El pedido no vence. Queda en el panel hasta que la dueña confirme o cancele. |
+| La clienta aprieta "Ya transferí" | El pedido no vence. Queda en el panel hasta que la dueña confirme o cancele. Desde el 01/12, con un plazo de 72 h para decidir (ver "Refinamiento del 01/12"). |
 | La clienta manda el comprobante por WhatsApp sin apretar el botón | La dueña registra el aviso desde el panel (origen `panel`), así no vence mientras revisa el banco. |
 | La dueña ve el dinero en el banco | Confirma el pago con la casilla obligatoria "Verifiqué en el banco que entró el monto". No hace falta que haya aviso. |
 | El dinero no llegó | Cancela a mano con `confirmaSinPago` (t13b). |
 
 - **Un comprobante no es un pago.** Una captura se falsifica en un minuto. El comprobante solo frena el vencimiento; el pago se confirma mirando el banco.
 - **El aviso frena el vencimiento.** Riesgo aceptado: alguien puede crear pedidos por transferencia y avisarlos para retener stock. Se limita con el tope de pedidos por hora por IP, con la vista de pedidos avisados en el panel y, más adelante, con el mail a la dueña (t11). La alternativa, que el job cancele los pedidos avisados, puede cancelar un pedido pagado.
-- **"Ya transferí" solo funciona antes del vencimiento, y es idempotente:** un segundo aviso no agrega otro evento.
+  - **Refinamiento del 01/12 (threat model de pagos, fila 3; aprobado por el mentor de seguridad).** La regla se mantiene: el job nunca cancela un pedido avisado, porque puede estar pagado y cancelar es irreversible. Lo que cambia es que la reserva deja de ser indefinida: el aviso extiende el plazo **una sola vez**, a 72 horas desde el aviso (o el plazo que ya tenía, si es mayor). Cuando vence, el pedido queda como `avisoVencido` (calculado, sin columna): el panel lo muestra aparte y arriba, y la dueña decide si confirma o cancela. Criterio: se automatiza lo reversible (marcar, ordenar, avisar); lo irreversible lo decide una persona con la información a la vista. Se apoya en t11 (mail a la dueña con cada aviso), bloqueante para abrir.
+  - **Alternativa descartada:** que el job cancele los pedidos avisados a las 72 horas. Acota la reserva, pero automatiza una acción irreversible sobre un pedido que puede estar pagado.
+  - Los pedidos avisados antes del cambio reciben el mismo plazo, contado desde su aviso (migración `20261201000001`).
+- **"Ya transferí" solo funciona antes del vencimiento, y es idempotente:** un segundo aviso no agrega otro evento ni vuelve a mover el plazo.
 - **Datos bancarios en variables de entorno** (`TRANSFERENCIA_ALIAS`, `TRANSFERENCIA_CBU`, `TRANSFERENCIA_TITULAR`), validadas al arrancar. Si faltan o no son válidas, la API arranca igual y el checkout rechaza la transferencia; Mercado Pago sigue funcionando. No se editan desde el panel: una sesión robada no puede cambiar a dónde transfieren las clientas.
 - **`DESCUENTO_TRANSFERENCIA` se lee una sola vez**, validado como entero de 0 a 20. Hoy se lee en dos rutas y sin validar. Un valor inválido sigue la misma regla que los datos bancarios.
 - **Confirmar el pago y registrar el aviso son solo para admin** (`PAGOS_CONFIRMAR`, PR B), en una transacción con el pedido bloqueado y con el usuario en el historial.

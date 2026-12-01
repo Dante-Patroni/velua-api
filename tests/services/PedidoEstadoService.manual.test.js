@@ -1,4 +1,8 @@
-const { PedidoEstadoService, sinPuntosFinales } = require("../../src/services/PedidoEstadoService");
+const {
+  PedidoEstadoService,
+  sinPuntosFinales,
+  PLAZO_AVISO_HORAS,
+} = require("../../src/services/PedidoEstadoService");
 
 const AHORA = new Date("2026-10-07T15:00:00.000Z");
 const ADMIN = 1;
@@ -55,8 +59,8 @@ function crearRepositorio({ pedidos = [pedido()], items = [], stock = {} } = {})
     guardarSeguimiento: jest.fn(async (id, seguimiento) => {
       buscar(id).seguimiento = seguimiento;
     }),
-    guardarAviso: jest.fn(async (id, fecha) => {
-      buscar(id).comprobanteInformadoEn = fecha;
+    guardarAviso: jest.fn(async (id, fecha, expiraEn) => {
+      Object.assign(buscar(id), { comprobanteInformadoEn: fecha, expiraEn });
     }),
     guardarDatosPago: jest.fn(async (id, datos) => {
       Object.assign(buscar(id), datos);
@@ -511,6 +515,58 @@ describe("registrarAviso", () => {
     expect(r).toEqual({ registrado: false, numero: "VEL-AAAAAA", motivo: "YA_INFORMADO" });
     expect(repo.tx.guardarAviso).not.toHaveBeenCalled();
     expect(repo.estado.eventos).toHaveLength(0);
+    // El plazo se extiende una sola vez: el segundo aviso no lo vuelve a mover.
+    expect(repo.estado.pedidos[0].expiraEn).toEqual(avisado.expiraEn);
+  });
+
+  test("el plazo es de 72 horas", () => {
+    expect(PLAZO_AVISO_HORAS).toBe(72);
+  });
+
+  test.each([
+    ["la clienta", { origen: "cliente" }],
+    ["la dueña", { origen: "panel", usuarioId: ADMIN }],
+  ])("el aviso de %s extiende el plazo a 72 horas desde el aviso", async (_caso, aviso) => {
+    const repo = crearRepositorio({ pedidos: [porTransferencia()] });
+
+    await servicio(repo).registrarAviso(1, aviso);
+
+    expect(repo.estado.pedidos[0].expiraEn).toEqual(new Date(AHORA.getTime() + 72 * HORA));
+    expect(repo.tx.guardarAviso).toHaveBeenCalledWith(
+      1,
+      AHORA,
+      new Date(AHORA.getTime() + 72 * HORA)
+    );
+  });
+
+  test("si el plazo que ya tenía es mayor, el aviso no lo acorta", async () => {
+    const largo = new Date(AHORA.getTime() + 100 * HORA);
+    const repo = crearRepositorio({ pedidos: [porTransferencia({ expiraEn: largo })] });
+
+    await servicio(repo).registrarAviso(1, { origen: "cliente" });
+
+    expect(repo.estado.pedidos[0].expiraEn).toEqual(largo);
+  });
+
+  test("la clienta avisa 1 ms antes del vencimiento: vale", async () => {
+    const repo = crearRepositorio({
+      pedidos: [porTransferencia({ expiraEn: new Date(AHORA.getTime() + 1) })],
+    });
+
+    const r = await servicio(repo).registrarAviso(1, { origen: "cliente" });
+
+    expect(r.registrado).toBe(true);
+  });
+
+  test("la clienta avisa justo en el vencimiento: ya es tarde, no revive el pedido", async () => {
+    const repo = crearRepositorio({ pedidos: [porTransferencia({ expiraEn: AHORA })] });
+
+    await expect(servicio(repo).registrarAviso(1, { origen: "cliente" })).rejects.toThrow(
+      "PEDIDO_VENCIDO"
+    );
+    // La transacción se deshizo (el estado vuelve copiado como JSON): sin plazo nuevo.
+    expect(new Date(repo.estado.pedidos[0].expiraEn)).toEqual(AHORA);
+    expect(repo.estado.pedidos[0].comprobanteInformadoEn).toBeNull();
   });
 
   test("la clienta no puede avisar con la reserva vencida", async () => {
@@ -520,6 +576,7 @@ describe("registrarAviso", () => {
       "PEDIDO_VENCIDO"
     );
     expect(repo.estado.pedidos[0].comprobanteInformadoEn).toBeNull();
+    expect(new Date(repo.estado.pedidos[0].expiraEn)).toEqual(VENCIDO.expiraEn);
     expect(repo.estado.eventos).toHaveLength(0);
   });
 
@@ -530,6 +587,8 @@ describe("registrarAviso", () => {
 
     expect(r.registrado).toBe(true);
     expect(repo.estado.eventos[0]).toMatchObject({ origen: "panel", usuarioId: ADMIN });
+    // Decisión de la dueña: el plazo nuevo corre desde su aviso.
+    expect(repo.estado.pedidos[0].expiraEn).toEqual(new Date(AHORA.getTime() + 72 * HORA));
   });
 
   test.each([
