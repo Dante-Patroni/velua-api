@@ -13,6 +13,7 @@ const {
 const PedidoAdminController = require("../controllers/PedidoAdminController");
 const { proteger } = require("../middlewares/proteger");
 const { manejarErroresValidacion } = require("../middlewares/validacion");
+const { normalizarOperacion } = require("../utils/operacionBanco");
 const { PERMISOS } = require("../config/permisos");
 const { TRANSICIONES_PAGO, TRANSICIONES_PREPARACION } = require("../services/transicionesPedido");
 
@@ -122,6 +123,18 @@ const validarConfirmacionPago = [
   body("verificadoEnBanco")
     .custom((valor) => valor === true)
     .withMessage("Hay que confirmar que se verificó el ingreso en el banco"),
+  // El número de operación del banco: texto, con un tope antes de cualquier
+  // procesamiento, y que se pueda normalizar (utils/operacionBanco.js). La ruta lo
+  // pasa tal cual: el servicio lo normaliza de nuevo antes de usarlo.
+  body("numeroOperacion")
+    .isString()
+    .withMessage("Falta el número de operación del banco")
+    .bail()
+    .isLength({ max: 60 })
+    .withMessage("El número de operación lleva de 4 a 40 letras o números")
+    .bail()
+    .custom((valor) => normalizarOperacion(valor) !== null)
+    .withMessage("El número de operación lleva de 4 a 40 letras o números"),
   manejarErroresValidacion,
 ];
 /**
@@ -465,7 +478,9 @@ router.post(
  *       sin cancelar, aunque la reserva haya vencido. Tiene los mismos efectos que
  *       una aprobación de Mercado Pago: el pedido deja de vencer, queda en el
  *       historial con el usuario y se encola el mail de pago confirmado.
- *       Confirmar dos veces no es un error.
+ *       Confirmar dos veces no es un error. Exige el número de operación del
+ *       banco: se normaliza (sin espacios, guiones ni puntos, en mayúsculas y sin
+ *       ceros a la izquierda) y no se puede repetir en otro pedido.
  *     security:
  *       - cookieAuth: []
  *     parameters:
@@ -492,11 +507,23 @@ router.post(
  *       404:
  *         $ref: '#/components/responses/NoEncontrado'
  *       409:
- *         description: PEDIDO_NO_PAGABLE (no es por transferencia, o está cancelado o devuelto).
+ *         description: >
+ *           PEDIDO_NO_PAGABLE (no es por transferencia, o está cancelado o devuelto)
+ *           u OPERACION_YA_USADA (otro pedido ya se confirmó con ese número de
+ *           operación; details.pedido trae su número cuando se conoce).
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/Error'
+ *             examples:
+ *               noPagable:
+ *                 value:
+ *                   error: PEDIDO_NO_PAGABLE
+ *               operacionUsada:
+ *                 value:
+ *                   error: OPERACION_YA_USADA
+ *                   details:
+ *                     pedido: VEL-4K7Q2X
  */
 router.post(
   "/admin/pedidos/:id/pago-confirmado",

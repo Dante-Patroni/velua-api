@@ -88,6 +88,9 @@ module.exports = (sequelize) => {
       revisionPagoDesde: { type: DataTypes.DATE, allowNull: true },
       // Pago, estado y detalle que marcaron la última revisión: idempotencia.
       revisionPagoClave: { type: DataTypes.STRING(130), allowNull: true },
+      // Número de operación del banco de una transferencia confirmada, normalizado
+      // (utils/operacionBanco.js). Índice único: no se repite entre pedidos.
+      operacionBanco: { type: DataTypes.STRING(40), allowNull: true },
       seguimiento: { type: DataTypes.STRING(120), allowNull: true },
       notasCliente: { type: DataTypes.STRING(500), allowNull: true },
       notasInternas: { type: DataTypes.STRING(500), allowNull: true },

@@ -33,6 +33,20 @@ const esClaveVentaRepetida = (error) =>
   error?.parent?.errno === 1062 &&
   String(error.parent.sqlMessage ?? error.parent.message ?? "").includes(INDICE_CLAVE_VENTA);
 
+/** Índice único del número de operación del banco (migración 20261201000003). */
+const INDICE_OPERACION_BANCO = "ux_pedidos_operacion_banco";
+
+/**
+ * @description Si el error es el choque con el índice único del número de operación.
+ * Mismo criterio que esClaveVentaRepetida: errno 1062 y el nombre del índice en el
+ * mensaje. Cualquier otra violación de unicidad no se disfraza de "número repetido".
+ * @param {Error} error - Error de Sequelize.
+ * @returns {boolean} true si es un número de operación repetido.
+ */
+const esOperacionRepetida = (error) =>
+  error?.parent?.errno === 1062 &&
+  String(error.parent.sqlMessage ?? error.parent.message ?? "").includes(INDICE_OPERACION_BANCO);
+
 /**
  * @description Repositorio atado a una transacción de Sequelize. Todas sus
  * operaciones corren dentro de ella.
@@ -291,6 +305,43 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
       { seguimiento },
       { where: { id: pedidoId }, transaction: this.t }
     );
+  }
+
+  /**
+   * @description Busca el pedido que ya usó un número de operación del banco.
+   * @param {string} operacion - Número normalizado.
+   * @returns {Promise<{id: number, numero: string}|null>} El pedido, o null.
+   */
+  async buscarPorOperacionBanco(operacion) {
+    const pedido = await this.models.Pedido.findOne({
+      attributes: ["id", "numero"],
+      where: { operacionBanco: operacion },
+      transaction: this.t,
+    });
+    return pedido ? pedido.toJSON() : null;
+  }
+
+  /**
+   * @description Guarda el número de operación del banco. Si otro pedido lo guardó
+   * primero (dos confirmaciones al mismo tiempo), el índice único lo frena: se
+   * traduce a OPERACION_YA_USADA. Cualquier otro error sigue tal cual.
+   * @param {number} pedidoId - Id del pedido.
+   * @param {string} operacion - Número normalizado.
+   * @returns {Promise<void>}
+   * @throws {Error} OPERACION_YA_USADA si el índice único lo rechaza.
+   */
+  async guardarOperacionBanco(pedidoId, operacion) {
+    try {
+      await this.models.Pedido.update(
+        { operacionBanco: operacion },
+        { where: { id: pedidoId }, transaction: this.t }
+      );
+    } catch (error) {
+      if (esOperacionRepetida(error)) {
+        throw new Error("OPERACION_YA_USADA", { cause: error });
+      }
+      throw error;
+    }
   }
 
   /**

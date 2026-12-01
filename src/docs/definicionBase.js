@@ -1285,12 +1285,19 @@ module.exports = {
       },
       ConfirmacionPagoEntrada: {
         type: "object",
-        required: ["verificadoEnBanco"],
+        required: ["verificadoEnBanco", "numeroOperacion"],
         properties: {
           verificadoEnBanco: {
             type: "boolean",
             enum: [true],
             description: "La dueña afirma que vio el dinero en el banco. Solo vale el booleano true.",
+          },
+          numeroOperacion: {
+            type: "string",
+            maxLength: 60,
+            description:
+              "Número de operación del banco, tal como lo muestra la app. Sin espacios, guiones ni puntos tiene que tener de 4 a 40 letras o números ASCII (otro carácter se rechaza, no se saca). La API lo guarda en mayúsculas y sin ceros a la izquierda (000123 es 123), y no se puede repetir en otro pedido.",
+            example: "0012-3456-789",
           },
         },
       },

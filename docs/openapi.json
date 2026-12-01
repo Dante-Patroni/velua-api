@@ -2254,7 +2254,8 @@
       "ConfirmacionPagoEntrada": {
         "type": "object",
         "required": [
-          "verificadoEnBanco"
+          "verificadoEnBanco",
+          "numeroOperacion"
         ],
         "properties": {
           "verificadoEnBanco": {
@@ -2263,6 +2264,12 @@
               true
             ],
             "description": "La dueña afirma que vio el dinero en el banco. Solo vale el booleano true."
+          },
+          "numeroOperacion": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Número de operación del banco, tal como lo muestra la app. Sin espacios, guiones ni puntos tiene que tener de 4 a 40 letras o números ASCII (otro carácter se rechaza, no se saca). La API lo guarda en mayúsculas y sin ceros a la izquierda (000123 es 123), y no se puede repetir en otro pedido.",
+            "example": "0012-3456-789"
           }
         }
       },
@@ -4724,7 +4731,7 @@
           "Admin - Pedidos"
         ],
         "summary": "Confirmar que el dinero de una transferencia entró",
-        "description": "Solo el admin (PAGOS_CONFIRMAR). Es la única forma de aprobar una transferencia: el aviso de la clienta no alcanza. No hace falta que haya aviso. Solo pedidos por transferencia con el pago pendiente o rechazado y sin cancelar, aunque la reserva haya vencido. Tiene los mismos efectos que una aprobación de Mercado Pago: el pedido deja de vencer, queda en el historial con el usuario y se encola el mail de pago confirmado. Confirmar dos veces no es un error.\n",
+        "description": "Solo el admin (PAGOS_CONFIRMAR). Es la única forma de aprobar una transferencia: el aviso de la clienta no alcanza. No hace falta que haya aviso. Solo pedidos por transferencia con el pago pendiente o rechazado y sin cancelar, aunque la reserva haya vencido. Tiene los mismos efectos que una aprobación de Mercado Pago: el pedido deja de vencer, queda en el historial con el usuario y se encola el mail de pago confirmado. Confirmar dos veces no es un error. Exige el número de operación del banco: se normaliza (sin espacios, guiones ni puntos, en mayúsculas y sin ceros a la izquierda) y no se puede repetir en otro pedido.\n",
         "security": [
           {
             "cookieAuth": []
@@ -4769,11 +4776,26 @@
             "$ref": "#/components/responses/NoEncontrado"
           },
           "409": {
-            "description": "PEDIDO_NO_PAGABLE (no es por transferencia, o está cancelado o devuelto).",
+            "description": "PEDIDO_NO_PAGABLE (no es por transferencia, o está cancelado o devuelto) u OPERACION_YA_USADA (otro pedido ya se confirmó con ese número de operación; details.pedido trae su número cuando se conoce).\n",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "noPagable": {
+                    "value": {
+                      "error": "PEDIDO_NO_PAGABLE"
+                    }
+                  },
+                  "operacionUsada": {
+                    "value": {
+                      "error": "OPERACION_YA_USADA",
+                      "details": {
+                        "pedido": "VEL-4K7Q2X"
+                      }
+                    }
+                  }
                 }
               }
             }

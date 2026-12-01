@@ -4,6 +4,7 @@ const {
   validarTransicion,
 } = require("./transicionesPedido");
 const { encolarParaClienta } = require("./mailsClienta");
+const { normalizarOperacion } = require("../utils/operacionBanco");
 
 /** Resultados del procesador que mueven el estado de pago. */
 const RESULTADOS_PAGO = Object.freeze(["aprobado", "rechazado"]);
@@ -495,22 +496,37 @@ class PedidoEstadoService {
    * Usa los mismos efectos que una aprobación de Mercado Pago, sin sus datos.
    * Se puede confirmar con la reserva vencida, mientras el pedido no esté cancelado.
    *
+   * Exige el número de operación del banco (threat model de pagos, fila 5), que se
+   * normaliza (utils/operacionBanco.js) y no se puede repetir en otro pedido: así,
+   * dos pedidos con el mismo total no se confirman con la misma transferencia. El
+   * chequeo de acá da el mensaje con el otro pedido; el índice único de la base es
+   * el control (frena también dos confirmaciones al mismo tiempo).
+   *
    * @param {number} pedidoId - Id del pedido.
    * @param {Object} confirmacion - Quién confirma.
    * @param {number} confirmacion.usuarioId - Usuario de la sesión.
    * @param {boolean} confirmacion.verificadoEnBanco - Tiene que ser exactamente true:
    *   la dueña afirma que miró el banco.
+   * @param {string} confirmacion.numeroOperacion - Número de operación del banco.
    * @returns {Promise<{confirmado: boolean, numero: string, motivo?: string}>}
    *   confirmado en false si ya estaba aprobado (motivo YA_CONFIRMADO).
-   * @throws {Error} DATOS_INVALIDOS (sin la verificación), NO_ENCONTRADO o
-   *   PEDIDO_NO_PAGABLE (no es transferencia, o está cancelado o devuelto).
+   * @throws {Error} DATOS_INVALIDOS (sin la verificación o sin un número de operación
+   *   válido), NO_ENCONTRADO, PEDIDO_NO_PAGABLE (no es transferencia, o está cancelado
+   *   o devuelto) u OPERACION_YA_USADA (con el número del otro pedido en details,
+   *   cuando se sabe).
    */
-  async confirmarPagoTransferencia(pedidoId, { usuarioId, verificadoEnBanco }) {
+  async confirmarPagoTransferencia(pedidoId, { usuarioId, verificadoEnBanco, numeroOperacion }) {
     if (!Number.isInteger(usuarioId)) {
       throw new Error("confirmarPagoTransferencia: falta el usuario de la sesión");
     }
     if (verificadoEnBanco !== true) {
       throw new Error("DATOS_INVALIDOS");
+    }
+    const operacion = normalizarOperacion(numeroOperacion);
+    if (!operacion) {
+      throw Object.assign(new Error("DATOS_INVALIDOS"), {
+        details: { numeroOperacion: "Número de operación inválido" },
+      });
     }
 
     const resultado = await this.repositorio.transaccion(async (tx) => {
@@ -533,11 +549,17 @@ class PedidoEstadoService {
         throw new Error("PEDIDO_NO_PAGABLE");
       }
 
+      const otro = await tx.buscarPorOperacionBanco(operacion);
+      if (otro && otro.id !== pedido.id) {
+        throw Object.assign(new Error("OPERACION_YA_USADA"), { details: { pedido: otro.numero } });
+      }
+      await tx.guardarOperacionBanco(pedido.id, operacion);
+
       const sinAviso = pedido.comprobanteInformadoEn ? "" : " Sin aviso previo de la clienta.";
       await this.#aplicarAprobacion(tx, pedido, {
         origen: "panel",
         usuarioId,
-        detalle: `Transferencia confirmada a mano: se verificó el ingreso en el banco.${sinAviso}`,
+        detalle: `Transferencia confirmada a mano: se verificó el ingreso en el banco (operación ${operacion}).${sinAviso}`,
       });
 
       return { confirmado: true, numero };

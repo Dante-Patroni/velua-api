@@ -113,6 +113,14 @@ describe("normalizarVenta", () => {
 describe("validarVentaPanel", () => {
   const valida = (cambios) => () => validarVentaPanel(normalizarVenta(datos(cambios)));
 
+  test("una venta por transferencia no pide número de operación: se pide al confirmar el pago", () => {
+    const venta = normalizarVenta(datos({ medioPago: "transferencia", cobradoEnEfectivo: false }));
+
+    expect(() => validarVentaPanel(venta)).not.toThrow();
+    expect(Object.keys(venta)).not.toContain("numeroOperacion");
+    expect(Object.keys(venta)).not.toContain("operacionBanco");
+  });
+
   test("una venta completa pasa", () => {
     expect(valida({})).not.toThrow();
     expect(valida({ entrega: { metodo: "en_mano" } })).not.toThrow();

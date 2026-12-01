@@ -71,6 +71,17 @@ function crearRepositorio({ pedidos = [pedido()], items = [], stock = {} } = {})
     encolarEmail: jest.fn(async (email) => {
       estado.emails.push(email);
     }),
+    buscarPorOperacionBanco: jest.fn(async (operacion) => {
+      const p = estado.pedidos.find((x) => x.operacionBanco === operacion);
+      return p ? { id: p.id, numero: p.numero } : null;
+    }),
+    // Como el índice único: otro pedido con el mismo número no se puede guardar.
+    guardarOperacionBanco: jest.fn(async (id, operacion) => {
+      if (estado.pedidos.some((x) => x.id !== id && x.operacionBanco === operacion)) {
+        throw new Error("OPERACION_YA_USADA");
+      }
+      buscar(id).operacionBanco = operacion;
+    }),
   };
 
   return {
@@ -648,6 +659,7 @@ describe("confirmarPagoTransferencia", () => {
     servicio(repo).confirmarPagoTransferencia(1, {
       usuarioId: ADMIN,
       verificadoEnBanco: true,
+      numeroOperacion: "0012-3456 789",
       ...datos,
     });
 
@@ -760,6 +772,95 @@ describe("confirmarPagoTransferencia", () => {
       "confirmarPagoTransferencia"
     );
     expect(repo.transaccion).not.toHaveBeenCalled();
+  });
+
+  describe("número de operación del banco", () => {
+    test("guarda el número normalizado y lo anota en el historial", async () => {
+      const repo = crearRepositorio({ pedidos: [avisado()] });
+
+      await confirmar(repo);
+
+      expect(repo.estado.pedidos[0].operacionBanco).toBe("123456789");
+      expect(repo.estado.eventos[0].detalle).toContain("(operación 123456789)");
+    });
+
+    test.each([undefined, null, 123456, "", "12", "１２３４５", "12_34", "AB\nCD"])(
+      "con %j responde DATOS_INVALIDOS y no abre la transacción",
+      async (valor) => {
+        const repo = crearRepositorio({ pedidos: [avisado()] });
+
+        const error = await confirmar(repo, { numeroOperacion: valor }).catch((e) => e);
+
+        expect(error.message).toBe("DATOS_INVALIDOS");
+        expect(error.details).toEqual({ numeroOperacion: expect.any(String) });
+        expect(repo.transaccion).not.toHaveBeenCalled();
+      }
+    );
+
+    test("un número ya usado en otro pedido: OPERACION_YA_USADA con su número, sin escribir nada", async () => {
+      const otro = pedido({ id: 2, numero: "VEL-BBBBBB", operacionBanco: "123456789" });
+      const repo = crearRepositorio({ pedidos: [avisado(), otro] });
+
+      // Escrito distinto (ceros, separadores): es el mismo número.
+      const error = await confirmar(repo, { numeroOperacion: "000123.456.789" }).catch((e) => e);
+
+      expect(error.message).toBe("OPERACION_YA_USADA");
+      expect(error.details).toEqual({ pedido: "VEL-BBBBBB" });
+      expect(repo.estado.pedidos[0]).toMatchObject({ estadoPago: "pendiente" });
+      expect(repo.estado.pedidos[0].operacionBanco).toBeUndefined();
+      expect(repo.estado.eventos).toHaveLength(0);
+      expect(repo.estado.emails).toHaveLength(0);
+    });
+
+    test("si dos confirmaciones pasan el chequeo a la vez, el índice frena la segunda y no queda nada escrito", async () => {
+      const otro = pedido({ id: 2, numero: "VEL-BBBBBB", operacionBanco: "123456789" });
+      const repo = crearRepositorio({ pedidos: [avisado(), otro] });
+      // La búsqueda no lo ve (la otra transacción todavía no confirmó): el control
+      // que queda es el índice único.
+      repo.tx.buscarPorOperacionBanco.mockResolvedValueOnce(null);
+
+      await expect(confirmar(repo)).rejects.toThrow("OPERACION_YA_USADA");
+      expect(repo.estado.pedidos[0]).toMatchObject({ estadoPago: "pendiente" });
+      expect(repo.estado.eventos).toHaveLength(0);
+    });
+
+    test("el mismo pedido con su propio número guardado se puede confirmar", async () => {
+      const repo = crearRepositorio({ pedidos: [avisado({ operacionBanco: "123456789" })] });
+
+      await expect(confirmar(repo)).resolves.toMatchObject({ confirmado: true });
+    });
+
+    test("un doble clic sigue siendo YA_CONFIRMADO aunque el número esté en uso", async () => {
+      const repo = crearRepositorio({
+        pedidos: [avisado({ estadoPago: "aprobado", operacionBanco: "123456789" })],
+      });
+
+      await expect(confirmar(repo)).resolves.toMatchObject({ motivo: "YA_CONFIRMADO" });
+      expect(repo.tx.guardarOperacionBanco).not.toHaveBeenCalled();
+    });
+
+    test("un pedido que no se puede pagar no consulta ni guarda el número", async () => {
+      const repo = crearRepositorio({ pedidos: [avisado({ medioPago: "mercadopago" })] });
+
+      await expect(confirmar(repo)).rejects.toThrow("PEDIDO_NO_PAGABLE");
+      expect(repo.tx.buscarPorOperacionBanco).not.toHaveBeenCalled();
+      expect(repo.tx.guardarOperacionBanco).not.toHaveBeenCalled();
+    });
+
+    test("el aviso de la clienta no pide ni guarda número de operación", async () => {
+      const repo = crearRepositorio({
+        pedidos: [
+          avisado({ comprobanteInformadoEn: null, expiraEn: new Date(AHORA.getTime() + HORA) }),
+        ],
+      });
+
+      await expect(servicio(repo).registrarAviso(1, { origen: "cliente" })).resolves.toMatchObject({
+        registrado: true,
+      });
+
+      expect(repo.tx.buscarPorOperacionBanco).not.toHaveBeenCalled();
+      expect(repo.tx.guardarOperacionBanco).not.toHaveBeenCalled();
+    });
   });
 });
 

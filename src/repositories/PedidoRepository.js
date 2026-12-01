@@ -236,6 +236,27 @@ class PedidoTransaccion {
   }
 
   /**
+   * @description Busca el pedido que ya usó un número de operación del banco.
+   * @param {string} _operacion - Número normalizado.
+   * @returns {Promise<{id: number, numero: string}|null>} El pedido, o null.
+   */
+  async buscarPorOperacionBanco(_operacion) {
+    throw new Error("Metodo buscarPorOperacionBanco no implementado");
+  }
+
+  /**
+   * @description Guarda el número de operación del banco de una transferencia
+   * confirmada.
+   * @param {number} _pedidoId - Id del pedido.
+   * @param {string} _operacion - Número normalizado.
+   * @returns {Promise<void>}
+   * @throws {Error} OPERACION_YA_USADA si otro pedido lo guardó primero (índice único).
+   */
+  async guardarOperacionBanco(_pedidoId, _operacion) {
+    throw new Error("Metodo guardarOperacionBanco no implementado");
+  }
+
+  /**
    * @description Guarda la marca de revisión de pago. Solo la escriben
    * PedidoEstadoService.marcarRevisionPago y resolverRevisionPago.
    * @param {number} _pedidoId - Id del pedido.
