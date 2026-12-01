@@ -236,6 +236,28 @@ class PedidoTransaccion {
   }
 
   /**
+   * @description Guarda la marca de revisión de pago. Solo la escriben
+   * PedidoEstadoService.marcarRevisionPago y resolverRevisionPago.
+   * @param {number} _pedidoId - Id del pedido.
+   * @param {{desde: Date|null, clave: string|null}} _revision - Desde cuándo está
+   *   marcado (null al resolver) y la clave del último pago que lo marcó.
+   * @returns {Promise<void>}
+   */
+  async guardarRevisionPago(_pedidoId, _revision) {
+    throw new Error("Metodo guardarRevisionPago no implementado");
+  }
+
+  /**
+   * @description Indica si el pedido ya tiene un evento con ese detalle exacto.
+   * @param {number} _pedidoId - Id del pedido.
+   * @param {string} _detalle - Detalle del evento.
+   * @returns {Promise<boolean>} true si ya existe.
+   */
+  async existeEvento(_pedidoId, _detalle) {
+    throw new Error("Metodo existeEvento no implementado");
+  }
+
+  /**
    * @description Guarda cuándo se avisó que la clienta transfirió y el plazo que
    * abre el aviso. Solo lo llama PedidoEstadoService.registrarAviso.
    * @param {number} _pedidoId - Id del pedido.

@@ -1,8 +1,22 @@
 const { aCentavos } = require("../utils/dinero");
 const { entradaPropia } = require("../utils/entradaPropia");
+const { clasificarAvisoPago, EN_CURSO } = require("./clasificarAvisoPago");
 
 /** Estados de Mercado Pago que mueven el pedido, traducidos a los nuestros. */
 const RESULTADO_POR_ESTADO = Object.freeze({ approved: "aprobado", rejected: "rechazado" });
+
+/**
+ * @description Texto de Mercado Pago apto para el historial y el log: solo
+ * minúsculas, dígitos y guion bajo, hasta 40 caracteres. Los estados y detalles
+ * reales cumplen (`charged_back`, `partially_refunded`); cualquier otra cosa se
+ * guarda como "otro", sin copiar lo que mandó el proveedor.
+ * @param {*} valor - Estado o detalle del pago.
+ * @returns {string} El texto, "sin_detalle" si no hay, u "otro".
+ */
+const textoSeguro = (valor) => {
+  if (valor === null || valor === undefined) return "sin_detalle";
+  return typeof valor === "string" && /^[a-z0-9_]{1,40}$/.test(valor) ? valor : "otro";
+};
 
 /**
  * @description Indica si el pago cubre exactamente el total del pedido, en pesos.
@@ -69,54 +83,83 @@ class PagoWebhookService {
    *   procesado en true si el pedido cambió de estado; si no, el motivo.
    */
   async aplicarPago(pago, opciones = {}) {
-    const prefijo = `[${opciones.origen ?? "webhook"}]`;
-    {
-      const resultado = entradaPropia(RESULTADO_POR_ESTADO, pago.estado);
-      if (!resultado) {
-        return { procesado: false, motivo: "SIN_RESULTADO" };
-      }
+    const origen = opciones.origen ?? "webhook";
+    const prefijo = `[${origen}]`;
 
-      const pedido = pago.referencia
-        ? await this.repositorio.buscarPorNumero(pago.referencia)
-        : null;
-      if (!pedido) {
-        this.logger.error(`${prefijo} pago ${pago.id}: no hay pedido "${pago.referencia}"`);
-        return { procesado: false, motivo: "PEDIDO_DESCONOCIDO" };
-      }
-
-      const { numero } = pedido;
-      if (pedido.medioPago !== "mercadopago") {
-        this.logger.error(`${prefijo} pago ${pago.id}: ${numero} no es de Mercado Pago`);
-        return { procesado: false, numero, motivo: "MEDIO_INCORRECTO" };
-      }
-      if (resultado === "aprobado" && !coincideImporte(pago, pedido)) {
-        this.logger.error(
-          `${prefijo} pago ${pago.id}: ${numero} cobró ${pago.monto} ${pago.moneda} y el total es ${pedido.total} ARS`
-        );
-        return { procesado: false, numero, motivo: "MONTO_NO_COINCIDE" };
-      }
-
-      const r = await this.estados.registrarResultadoPago(pedido.id, {
-        estado: resultado,
-        pagoId: pago.id,
-        metodo: pago.metodo,
-        ...opciones,
-      });
-
-      if (r.motivo === "REQUIERE_REVISION") {
-        this.logger.error(`${prefijo} pago ${pago.id}: ${numero} aprobado sobre un pedido cerrado`);
-      }
-
-      if (r.motivo === "PAGO_DUPLICADO") {
-        this.logger.error(
-          `${prefijo} pago ${pago.id}: ${numero} ya estaba aprobado con otro pago, posible cobro duplicado`
-        );
-      }
-
-      return r.cambiado
-        ? { procesado: true, numero }
-        : { procesado: false, numero, motivo: r.motivo };
+    // Un pago en curso no mueve nada en ningún caso: ni hace falta buscar el pedido.
+    if (EN_CURSO.includes(pago.estado)) {
+      return { procesado: false, motivo: "SIN_RESULTADO" };
     }
+
+    const pedido = pago.referencia ? await this.repositorio.buscarPorNumero(pago.referencia) : null;
+    if (!pedido) {
+      this.logger.error(`${prefijo} pago ${pago.id}: no hay pedido "${pago.referencia}"`);
+      return { procesado: false, motivo: "PEDIDO_DESCONOCIDO" };
+    }
+
+    const { numero } = pedido;
+    if (pedido.medioPago !== "mercadopago") {
+      this.logger.error(`${prefijo} pago ${pago.id}: ${numero} no es de Mercado Pago`);
+      return { procesado: false, numero, motivo: "MEDIO_INCORRECTO" };
+    }
+
+    // Qué es este pago para el pedido, con el estado que devolvió la consulta a
+    // Mercado Pago (no el del aviso): un aviso atrasado trae el estado actual.
+    const { accion, motivo } = clasificarAvisoPago({ pago, pedido });
+    const datosPago = {
+      pagoId: /^[A-Za-z0-9_-]{1,40}$/.test(String(pago.id)) ? String(pago.id) : "otro",
+      estado: textoSeguro(pago.estado),
+      detalle: textoSeguro(pago.detalle),
+      origen,
+    };
+
+    if (accion === "ignorar") {
+      return { procesado: false, numero, motivo: "SIN_RESULTADO" };
+    }
+
+    if (accion === "revisar") {
+      const r = await this.estados.marcarRevisionPago(pedido.id, { ...datosPago, motivo });
+      if (r.marcado) {
+        this.logger.error(
+          `${prefijo} pago ${pago.id}: ${numero} requiere revisión de pago (${datosPago.estado}/${datosPago.detalle}, ${motivo}); se bloquea la preparación`
+        );
+      }
+      return { procesado: false, numero, motivo: r.marcado ? "REVISION_PAGO" : r.motivo };
+    }
+
+    if (accion === "anotar") {
+      const r = await this.estados.anotarPago(pedido.id, datosPago);
+      return { procesado: false, numero, motivo: r.anotado ? "ANOTADO" : r.motivo };
+    }
+
+    const resultado = entradaPropia(RESULTADO_POR_ESTADO, pago.estado);
+    if (accion === "aprobar" && !coincideImporte(pago, pedido)) {
+      this.logger.error(
+        `${prefijo} pago ${pago.id}: ${numero} cobró ${pago.monto} ${pago.moneda} y el total es ${pedido.total} ARS`
+      );
+      return { procesado: false, numero, motivo: "MONTO_NO_COINCIDE" };
+    }
+
+    const r = await this.estados.registrarResultadoPago(pedido.id, {
+      estado: resultado,
+      pagoId: pago.id,
+      metodo: pago.metodo,
+      ...opciones,
+    });
+
+    if (r.motivo === "REQUIERE_REVISION") {
+      this.logger.error(`${prefijo} pago ${pago.id}: ${numero} aprobado sobre un pedido cerrado`);
+    }
+
+    if (r.motivo === "PAGO_DUPLICADO") {
+      this.logger.error(
+        `${prefijo} pago ${pago.id}: ${numero} ya estaba aprobado con otro pago, posible cobro duplicado`
+      );
+    }
+
+    return r.cambiado
+      ? { procesado: true, numero }
+      : { procesado: false, numero, motivo: r.motivo };
   }
 }
 

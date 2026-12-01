@@ -127,9 +127,26 @@ describe("orden de los listados: una clave heredada cae al orden por defecto", (
 });
 
 describe("webhook: un estado de pago con el nombre de una propiedad heredada", () => {
-  it.each(HEREDADAS)("estado=%s no mueve el pedido (SIN_RESULTADO)", async (estado) => {
-    const pedidoRepository = { buscarPorNumero: jest.fn() };
-    const pedidoEstadoService = { registrarResultadoPago: jest.fn() };
+  // Desde el #1 + #2 (revisión de pago), un estado que no está en la tabla cerrada
+  // no se ignora: se revisa y bloquea la preparación. Lo que este test fija es que
+  // un nombre heredado nunca se toma como un resultado conocido (aprobado o
+  // rechazado), ni siquiera sobre un pedido que lo esperaba.
+  it.each(HEREDADAS)("estado=%s no mueve el pedido: va a revisión", async (estado) => {
+    const pedidoRepository = {
+      buscarPorNumero: jest.fn().mockResolvedValue({
+        id: 7,
+        numero: "VEL-ABC234",
+        medioPago: "mercadopago",
+        total: "1.00",
+        estadoPago: "pendiente",
+        mpPaymentId: null,
+      }),
+    };
+    const pedidoEstadoService = {
+      registrarResultadoPago: jest.fn(),
+      marcarRevisionPago: jest.fn().mockResolvedValue({ marcado: true }),
+      anotarPago: jest.fn(),
+    };
     const servicio = new PagoWebhookService({
       procesadorPagos: {},
       pedidoRepository,
@@ -140,14 +157,15 @@ describe("webhook: un estado de pago con el nombre de una propiedad heredada", (
     const resultado = await servicio.aplicarPago({
       id: "1",
       estado,
+      detalle: "accredited",
       referencia: "VEL-ABC234",
       monto: "1.00",
       moneda: "ARS",
       metodo: null,
     });
 
-    expect(resultado).toEqual({ procesado: false, motivo: "SIN_RESULTADO" });
-    expect(pedidoRepository.buscarPorNumero).not.toHaveBeenCalled();
+    expect(resultado).toEqual({ procesado: false, numero: "VEL-ABC234", motivo: "REVISION_PAGO" });
     expect(pedidoEstadoService.registrarResultadoPago).not.toHaveBeenCalled();
+    expect(pedidoEstadoService.marcarRevisionPago).toHaveBeenCalled();
   });
 });

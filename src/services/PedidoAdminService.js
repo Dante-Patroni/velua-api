@@ -24,6 +24,7 @@ const aFilaPanel = (p, ahora) => ({
   metodoEntrega: p.metodoEntrega,
   expiraEn: p.expiraEn,
   avisoVencido: avisoVencido(p, ahora),
+  revisionPagoDesde: p.revisionPagoDesde ?? null,
 });
 
 /**

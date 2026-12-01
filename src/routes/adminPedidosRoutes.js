@@ -99,6 +99,23 @@ const validarCancelacion = [
   manejarErroresValidacion,
 ];
 
+// Mismas reglas que el motivo de la cancelación: es texto para el historial.
+const validarResolucionRevision = [
+  idRuta,
+  body("motivo")
+    .isString()
+    .withMessage("El motivo es obligatorio")
+    .bail()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage("El motivo lleva de 5 a 500 caracteres")
+    .bail()
+    .customSanitizer(sinPuntosFinales)
+    .isLength({ min: 5 })
+    .withMessage("El motivo lleva de 5 a 500 caracteres"),
+  manejarErroresValidacion,
+];
+
 const validarConfirmacionPago = [
   idRuta,
   // Solo el booleano true: ni "true", ni 1. Es la dueña afirmando que miró el banco.
@@ -249,6 +266,17 @@ router.get(
  *         $ref: '#/components/responses/SinPermiso'
  *       404:
  *         $ref: '#/components/responses/NoEncontrado'
+ *       409:
+ *         description: >
+ *           REVISION_DE_PAGO_PENDIENTE: un pago de Mercado Pago dejó el cobro en duda
+ *           (revisionPagoDesde). No se prepara ni se despacha hasta que un admin
+ *           resuelva la revisión.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *             example:
+ *               error: REVISION_DE_PAGO_PENDIENTE
  */
 router.patch(
   "/admin/pedidos/:id/preparacion",
@@ -330,6 +358,51 @@ router.post(
   proteger(PERMISOS.PEDIDOS_CANCELAR),
   validarCancelacion,
   controller.cancelar
+);
+
+/**
+ * @openapi
+ * /admin/pedidos/{id}/revision-pago/resolucion:
+ *   post:
+ *     tags: [Admin - Pedidos]
+ *     summary: Resolver una revisión de pago
+ *     description: >
+ *       Solo el admin (PAGOS_CONFIRMAR). Saca el bloqueo que pone una revisión de
+ *       pago (revisionPagoDesde) para que el pedido se pueda preparar. No cambia el
+ *       estado del pago: cancelar o devolver la plata son acciones aparte. El motivo
+ *       queda en el historial con quién lo resolvió. Si el pedido no tenía una
+ *       revisión pendiente, responde 200 con resuelto en false.
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - $ref: '#/components/parameters/IdRuta'
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/ResolucionRevisionEntrada'
+ *     responses:
+ *       200:
+ *         description: Revisión resuelta, o sin cambios si no había una pendiente
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ResolucionRevisionResultado'
+ *       400:
+ *         $ref: '#/components/responses/DatosInvalidos'
+ *       401:
+ *         $ref: '#/components/responses/NoAutorizado'
+ *       403:
+ *         $ref: '#/components/responses/SinPermiso'
+ *       404:
+ *         $ref: '#/components/responses/NoEncontrado'
+ */
+router.post(
+  "/admin/pedidos/:id/revision-pago/resolucion",
+  proteger(PERMISOS.PAGOS_CONFIRMAR),
+  validarResolucionRevision,
+  controller.resolverRevisionPago
 );
 
 /**

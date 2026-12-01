@@ -99,6 +99,9 @@ jobs:
       - name: Plazo del aviso de transferencia con MySQL real
         run: node scripts/probar-plazo-aviso.js
 
+      - name: Revisión de pago con MySQL real
+        run: node scripts/probar-revision-pago.js
+
       - name: Guarda del sql_mode con MySQL real
         run: node scripts/probar-sql-mode.js
 

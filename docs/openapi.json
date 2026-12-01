@@ -1747,7 +1747,8 @@
           "estadoPedido",
           "metodoEntrega",
           "expiraEn",
-          "avisoVencido"
+          "avisoVencido",
+          "revisionPagoDesde"
         ],
         "properties": {
           "id": {
@@ -1805,6 +1806,12 @@
           "avisoVencido": {
             "type": "boolean",
             "description": "true si la clienta avisó que transfirió, pasaron las 72 horas del aviso y el pago no se confirmó ni se canceló: espera la decisión de la dueña. El job no cancela estos pedidos. Lo calcula la API: no usar el reloj del navegador."
+          },
+          "revisionPagoDesde": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Desde cuándo un pago de Mercado Pago dejó el cobro en duda (devuelto, devuelto en parte, contracargo, disputa o un estado desconocido). Mientras no sea null, el pedido no se prepara ni se despacha: la dueña revisa y lo resuelve con POST /admin/pedidos/{id}/revision-pago/resolucion. Resolver no cambia el estado del pago."
           }
         }
       },
@@ -1823,6 +1830,7 @@
           "metodoEntrega",
           "expiraEn",
           "avisoVencido",
+          "revisionPagoDesde",
           "cliente",
           "entrega",
           "totales",
@@ -1888,6 +1896,12 @@
           "avisoVencido": {
             "type": "boolean",
             "description": "true si la clienta avisó que transfirió, pasaron las 72 horas del aviso y el pago no se confirmó ni se canceló: espera la decisión de la dueña. El job no cancela estos pedidos. Lo calcula la API: no usar el reloj del navegador."
+          },
+          "revisionPagoDesde": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Desde cuándo un pago de Mercado Pago dejó el cobro en duda (devuelto, devuelto en parte, contracargo, disputa o un estado desconocido). Mientras no sea null, el pedido no se prepara ni se despacha: la dueña revisa y lo resuelve con POST /admin/pedidos/{id}/revision-pago/resolucion. Resolver no cambia el estado del pago."
           },
           "cliente": {
             "type": "object",
@@ -2561,6 +2575,45 @@
               "efectivo",
               "transferencia"
             ]
+          }
+        }
+      },
+      "ResolucionRevisionEntrada": {
+        "type": "object",
+        "required": [
+          "motivo"
+        ],
+        "properties": {
+          "motivo": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500,
+            "description": "Qué se verificó en Mercado Pago, para el historial, sin contar los espacios de los extremos. No se le manda a la clienta.",
+            "example": "La devolución fue del pago duplicado; el pago del pedido sigue acreditado"
+          }
+        }
+      },
+      "ResolucionRevisionResultado": {
+        "type": "object",
+        "required": [
+          "resuelto",
+          "numero"
+        ],
+        "properties": {
+          "resuelto": {
+            "type": "boolean",
+            "description": "False si el pedido no tenía una revisión pendiente."
+          },
+          "numero": {
+            "type": "string",
+            "example": "VEL-4K7Q2X"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "SIN_REVISION"
+            ],
+            "description": "Solo cuando resuelto es false."
           }
         }
       },
@@ -4449,6 +4502,19 @@
           },
           "404": {
             "$ref": "#/components/responses/NoEncontrado"
+          },
+          "409": {
+            "description": "REVISION_DE_PAGO_PENDIENTE: un pago de Mercado Pago dejó el cobro en duda (revisionPagoDesde). No se prepara ni se despacha hasta que un admin resuelva la revisión.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "REVISION_DE_PAGO_PENDIENTE"
+                }
+              }
+            }
           }
         }
       }
@@ -4542,6 +4608,59 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/admin/pedidos/{id}/revision-pago/resolucion": {
+      "post": {
+        "tags": [
+          "Admin - Pedidos"
+        ],
+        "summary": "Resolver una revisión de pago",
+        "description": "Solo el admin (PAGOS_CONFIRMAR). Saca el bloqueo que pone una revisión de pago (revisionPagoDesde) para que el pedido se pueda preparar. No cambia el estado del pago: cancelar o devolver la plata son acciones aparte. El motivo queda en el historial con quién lo resolvió. Si el pedido no tenía una revisión pendiente, responde 200 con resuelto en false.\n",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdRuta"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolucionRevisionEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Revisión resuelta, o sin cambios si no había una pendiente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolucionRevisionResultado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/DatosInvalidos"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutorizado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoEncontrado"
           }
         }
       }
