@@ -248,3 +248,110 @@ it("un aviso atrasado usa el estado actual de la consulta, no el del aviso", asy
   );
   expect(claves).toEqual(["123:charged_back:settled", "123:charged_back:settled"]);
 });
+
+describe("un pago acreditado con otro monto (fila 15)", () => {
+  it.each([
+    ["un monto menor", { monto: "1.00" }, "cobró 1.00 ARS y el total es 17000.00 ARS"],
+    ["otra moneda", { moneda: "USD" }, "cobró 17000.00 USD y el total es 17000.00 ARS"],
+  ])("en un pedido pendiente, %s marca la revisión y no aprueba", async (_caso, cambios, texto) => {
+    const { r, pedidoEstadoService } = await aplicar(cambios);
+
+    expect(r).toEqual({ procesado: false, numero: "VEL-ABC234", motivo: "MONTO_NO_COINCIDE" });
+    expect(pedidoEstadoService.registrarResultadoPago).not.toHaveBeenCalled();
+    expect(pedidoEstadoService.marcarRevisionPago).toHaveBeenCalledWith(7, {
+      pagoId: "123",
+      estado: "approved",
+      detalle: "accredited",
+      motivo: `MONTO_NO_COINCIDE: ${texto}`,
+      origen: "webhook",
+    });
+  });
+
+  it("en un pedido aprobado, otro pago con otro monto también se revisa (plata para devolver)", async () => {
+    const { pedidoEstadoService } = await aplicar(
+      { id: "456", monto: "500.00" },
+      { estadoPago: "aprobado", mpPaymentId: "123" }
+    );
+
+    expect(pedidoEstadoService.marcarRevisionPago).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({
+        pagoId: "456",
+        motivo: expect.stringContaining("MONTO_NO_COINCIDE"),
+      })
+    );
+    expect(pedidoEstadoService.registrarResultadoPago).not.toHaveBeenCalled();
+  });
+
+  it("en un pedido cancelado se anota en el historial, sin marcar", async () => {
+    const { pedidoEstadoService } = await aplicar({ monto: "1.00" }, { estadoPago: "cancelado" });
+
+    expect(pedidoEstadoService.anotarPago).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ pagoId: "123", estado: "approved" })
+    );
+    expect(pedidoEstadoService.marcarRevisionPago).not.toHaveBeenCalled();
+  });
+
+  it("un importe con formato raro no se copia al historial", async () => {
+    const { pedidoEstadoService } = await aplicar({ monto: "1e9; DROP", moneda: "pesos" });
+
+    expect(pedidoEstadoService.marcarRevisionPago).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({
+        motivo: "MONTO_NO_COINCIDE: cobró otro otro y el total es 17000.00 ARS",
+      })
+    );
+  });
+});
+
+describe("un pedido aprobado sin el pago que lo aprobó registrado", () => {
+  const SIN_ID = { estadoPago: "aprobado", mpPaymentId: null };
+
+  it.each([
+    ["refunded", "refunded"],
+    ["charged_back", "settled"],
+    ["cancelled", "by_collector"],
+  ])("%s se revisa, porque no se sabe si es el pago del pedido", async (estado, detalle) => {
+    const { pedidoEstadoService } = await aplicar({ estado, detalle }, SIN_ID);
+
+    expect(pedidoEstadoService.marcarRevisionPago).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ motivo: "APROBADO_SIN_PAGO_REGISTRADO" })
+    );
+    expect(pedidoEstadoService.anotarPago).not.toHaveBeenCalled();
+  });
+
+  it("un pago acreditado sigue el camino de siempre", async () => {
+    const { pedidoEstadoService } = await aplicar({}, SIN_ID);
+
+    expect(pedidoEstadoService.registrarResultadoPago).toHaveBeenCalled();
+    expect(pedidoEstadoService.marcarRevisionPago).not.toHaveBeenCalled();
+  });
+});
+
+describe("el log no copia lo que manda Mercado Pago", () => {
+  it("una referencia rara aparece como 'otro'", async () => {
+    const { servicio, logger } = armar({
+      elPago: pago({ referencia: "VEL-ABC234\nfalso" }),
+      elPedido: null,
+    });
+
+    await servicio.procesarNotificacion("123");
+
+    expect(logger.error).toHaveBeenCalledWith('[webhook] pago 123: no hay pedido "otro"');
+  });
+
+  it("un id de pago raro aparece como 'otro'", async () => {
+    const { servicio, logger } = armar({
+      elPago: pago({ id: "123\n[job] falso" }),
+      elPedido: pedido({ medioPago: "transferencia" }),
+    });
+
+    await servicio.procesarNotificacion("123");
+
+    expect(logger.error).toHaveBeenCalledWith(
+      "[webhook] pago otro: VEL-ABC234 no es de Mercado Pago"
+    );
+  });
+});

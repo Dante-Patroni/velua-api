@@ -1,6 +1,6 @@
 const { aCentavos } = require("../utils/dinero");
 const { entradaPropia } = require("../utils/entradaPropia");
-const { clasificarAvisoPago, EN_CURSO } = require("./clasificarAvisoPago");
+const { clasificarAvisoPago, EN_CURSO, CERRADOS } = require("./clasificarAvisoPago");
 
 /** Estados de Mercado Pago que mueven el pedido, traducidos a los nuestros. */
 const RESULTADO_POR_ESTADO = Object.freeze({ approved: "aprobado", rejected: "rechazado" });
@@ -16,6 +16,29 @@ const RESULTADO_POR_ESTADO = Object.freeze({ approved: "aprobado", rejected: "re
 const textoSeguro = (valor) => {
   if (valor === null || valor === undefined) return "sin_detalle";
   return typeof valor === "string" && /^[a-z0-9_]{1,40}$/.test(valor) ? valor : "otro";
+};
+
+/**
+ * @description Id o referencia apto para el log y el historial: letras, dígitos,
+ * guion y guion bajo, hasta 40 caracteres. Los ids de Mercado Pago y los números de
+ * pedido cumplen; cualquier otra cosa queda como "otro".
+ * @param {*} valor - Id del pago o referencia del pedido.
+ * @returns {string} El valor, u "otro".
+ */
+const idSeguro = (valor) => {
+  const texto = String(valor ?? "");
+  return /^[A-Za-z0-9_-]{1,40}$/.test(texto) ? texto : "otro";
+};
+
+/**
+ * @description Importe y moneda aptos para el log y el historial.
+ * @param {{monto: *, moneda: *}} pago - Pago normalizado.
+ * @returns {string} Por ejemplo "8500.00 ARS", u "otro" en la parte que no cumple.
+ */
+const importeSeguro = (pago) => {
+  const monto = /^\d{1,12}(\.\d{1,2})?$/.test(String(pago.monto ?? "")) ? pago.monto : "otro";
+  const moneda = /^[A-Z]{3}$/.test(String(pago.moneda ?? "")) ? pago.moneda : "otro";
+  return `${monto} ${moneda}`;
 };
 
 /**
@@ -93,13 +116,15 @@ class PagoWebhookService {
 
     const pedido = pago.referencia ? await this.repositorio.buscarPorNumero(pago.referencia) : null;
     if (!pedido) {
-      this.logger.error(`${prefijo} pago ${pago.id}: no hay pedido "${pago.referencia}"`);
+      this.logger.error(
+        `${prefijo} pago ${idSeguro(pago.id)}: no hay pedido "${idSeguro(pago.referencia)}"`
+      );
       return { procesado: false, motivo: "PEDIDO_DESCONOCIDO" };
     }
 
     const { numero } = pedido;
     if (pedido.medioPago !== "mercadopago") {
-      this.logger.error(`${prefijo} pago ${pago.id}: ${numero} no es de Mercado Pago`);
+      this.logger.error(`${prefijo} pago ${idSeguro(pago.id)}: ${numero} no es de Mercado Pago`);
       return { procesado: false, numero, motivo: "MEDIO_INCORRECTO" };
     }
 
@@ -107,7 +132,7 @@ class PagoWebhookService {
     // Mercado Pago (no el del aviso): un aviso atrasado trae el estado actual.
     const { accion, motivo } = clasificarAvisoPago({ pago, pedido });
     const datosPago = {
-      pagoId: /^[A-Za-z0-9_-]{1,40}$/.test(String(pago.id)) ? String(pago.id) : "otro",
+      pagoId: idSeguro(pago.id),
       estado: textoSeguro(pago.estado),
       detalle: textoSeguro(pago.detalle),
       origen,
@@ -121,7 +146,7 @@ class PagoWebhookService {
       const r = await this.estados.marcarRevisionPago(pedido.id, { ...datosPago, motivo });
       if (r.marcado) {
         this.logger.error(
-          `${prefijo} pago ${pago.id}: ${numero} requiere revisión de pago (${datosPago.estado}/${datosPago.detalle}, ${motivo}); se bloquea la preparación`
+          `${prefijo} pago ${datosPago.pagoId}: ${numero} requiere revisión de pago (${datosPago.estado}/${datosPago.detalle}, ${motivo}); se bloquea la preparación`
         );
       }
       return { procesado: false, numero, motivo: r.marcado ? "REVISION_PAGO" : r.motivo };
@@ -134,9 +159,19 @@ class PagoWebhookService {
 
     const resultado = entradaPropia(RESULTADO_POR_ESTADO, pago.estado);
     if (accion === "aprobar" && !coincideImporte(pago, pedido)) {
-      this.logger.error(
-        `${prefijo} pago ${pago.id}: ${numero} cobró ${pago.monto} ${pago.moneda} y el total es ${pedido.total} ARS`
-      );
+      // Plata acreditada que no corresponde al total (fila 15 del threat model): no
+      // se aprueba, pero tampoco queda solo en el log. En un pedido abierto marca la
+      // revisión y bloquea la preparación; en uno cerrado se anota en el historial.
+      const cobro = `cobró ${importeSeguro(pago)} y el total es ${pedido.total} ARS`;
+      this.logger.error(`${prefijo} pago ${datosPago.pagoId}: ${numero} ${cobro}`);
+      if (CERRADOS.includes(pedido.estadoPago)) {
+        await this.estados.anotarPago(pedido.id, datosPago);
+      } else {
+        await this.estados.marcarRevisionPago(pedido.id, {
+          ...datosPago,
+          motivo: `MONTO_NO_COINCIDE: ${cobro}`,
+        });
+      }
       return { procesado: false, numero, motivo: "MONTO_NO_COINCIDE" };
     }
 
@@ -148,12 +183,14 @@ class PagoWebhookService {
     });
 
     if (r.motivo === "REQUIERE_REVISION") {
-      this.logger.error(`${prefijo} pago ${pago.id}: ${numero} aprobado sobre un pedido cerrado`);
+      this.logger.error(
+        `${prefijo} pago ${datosPago.pagoId}: ${numero} aprobado sobre un pedido cerrado`
+      );
     }
 
     if (r.motivo === "PAGO_DUPLICADO") {
       this.logger.error(
-        `${prefijo} pago ${pago.id}: ${numero} ya estaba aprobado con otro pago, posible cobro duplicado`
+        `${prefijo} pago ${datosPago.pagoId}: ${numero} ya estaba aprobado con otro pago, posible cobro duplicado`
       );
     }
 
