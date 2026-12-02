@@ -221,7 +221,7 @@ CREATE TABLE mp_notificaciones (
 
 
 -- ---------------------------------------------------------------------
---  BOTÓN DE ARREPENTIMIENTO · Resolución 424/2020
+--  BOTÓN DE ARREPENTIMIENTO · Disposición 954/2025
 --  Obligatorio en toda tienda online argentina. Link visible desde la
 --  home, sin registro previo, y hay 24 hs para devolver el número
 --  de trámite al consumidor.

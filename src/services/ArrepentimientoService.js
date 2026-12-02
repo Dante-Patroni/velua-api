@@ -49,7 +49,7 @@ const textoOpcional = (valor) => {
 };
 
 /**
- * @description Registra solicitudes de arrepentimiento (Resolución 424/2020).
+ * @description Registra solicitudes de arrepentimiento (Disposición 954/2025).
  *
  * Siempre registra y siempre devuelve un código de trámite: no confirma si el
  * pedido existe (el formulario no tiene que servir para averiguar números de

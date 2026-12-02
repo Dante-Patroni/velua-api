@@ -3501,7 +3501,7 @@
           "Arrepentimiento"
         ],
         "summary": "Solicitar el arrepentimiento de una compra",
-        "description": "Botón de arrepentimiento (Resolución 424/2020). No requiere registrarse. Siempre registra la solicitud y devuelve un código de trámite, que también se le manda por mail a la clienta.\n\nNo confirma si el pedido existe ni controla el plazo legal: de eso se ocupa la dueña. El motivo es opcional: no hace falta justificar.\n",
+        "description": "Botón de arrepentimiento (Disposición 954/2025). No requiere registrarse. Siempre registra la solicitud y devuelve un código de trámite, que también se le manda por mail a la clienta.\n\nNo confirma si el pedido existe ni controla el plazo legal: de eso se ocupa la dueña. El motivo es opcional: no hace falta justificar.\n",
         "requestBody": {
           "required": true,
           "content": {
