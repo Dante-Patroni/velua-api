@@ -12,7 +12,10 @@
  *    dos confirman y la segunda ve a la primera (la fila de la operación las ordena).
  * 5. Orden de bloqueos: confirmaciones compartidas contra dobles clics sobre el grupo,
  *    en varias rondas; el contador de deadlocks de InnoDB no se mueve.
- * 6. Un número nuevo que termina en 409 (pedido no pagable) no deja su operación.
+ * 6. Ningún rechazo con un número nuevo deja su operación: pedido no pagable (409),
+ *    pedido inexistente (404) y doble clic sobre un pedido ya aprobado (200
+ *    YA_CONFIRMADO). Toda salida después de bloquear la operación tiene que ser un
+ *    error dentro de la transacción, no un return.
  * 7. La migración: tipos y collation, clave foránea, índice no único, down negado
  *    con datos y up → down → up sin datos.
  *
@@ -320,17 +323,27 @@ const exigir = (condicion, mensaje) => {
     exigir(despues === antes, `InnoDB registró ${despues - antes} deadlock(s)`);
     console.log("✓ 5. Compartidas contra dobles clics en 8 rondas: sin deadlocks");
 
-    // 6. Un número nuevo que termina en 409 no deja su operación
+    // 6. Ningún rechazo con un número nuevo deja su operación
     const g = await crearPendiente("g");
     await db.Pedido.update(
       { estadoPedido: "cancelado", estadoPago: "cancelado" },
       { where: { id: g.id } }
     );
-    const n3 = numero(3);
-    const noPagable = await confirmar(g, n3);
-    exigir(noPagable.status === 409, `El pedido cancelado respondió ${noPagable.status}`);
-    exigir((await filasOperacion(n3)) === 0, "La operación del 409 quedó en la base");
-    console.log("✓ 6. Un número nuevo que termina en 409 no deja su operación");
+    const rechazos = [
+      ["pedido no pagable", g, 409],
+      ["pedido inexistente", { id: 2147483000 }, 404],
+      ["doble clic", ganador, 200],
+    ];
+    for (const [caso, objetivo, esperado] of rechazos) {
+      const nuevo = numero(3) + caso.length;
+      const r = await confirmar(objetivo, nuevo);
+      exigir(r.status === esperado, `${caso}: respondió ${r.status}, se esperaba ${esperado}`);
+      if (caso === "doble clic") {
+        exigir(r.cuerpo.motivo === "YA_CONFIRMADO", `doble clic: ${JSON.stringify(r.cuerpo)}`);
+      }
+      exigir((await filasOperacion(nuevo)) === 0, `${caso}: la operación nueva quedó en la base`);
+    }
+    console.log("✓ 6. Ningún rechazo con un número nuevo deja su operación (409, 404, doble clic)");
 
     // 7. La migración
     const columnas = () =>
