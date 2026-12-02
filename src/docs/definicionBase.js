@@ -1296,8 +1296,14 @@ module.exports = {
             type: "string",
             maxLength: 60,
             description:
-              "Número de operación del banco, tal como lo muestra la app. Sin espacios, guiones ni puntos tiene que tener de 4 a 40 letras o números ASCII (otro carácter se rechaza, no se saca). La API lo guarda en mayúsculas y sin ceros a la izquierda (000123 es 123), y no se puede repetir en otro pedido.",
+              "Número de operación del banco, tal como lo muestra la app. Sin espacios, guiones ni puntos tiene que tener de 4 a 40 letras o números ASCII (otro carácter se rechaza, no se saca). La API lo guarda en mayúsculas y sin ceros a la izquierda (000123 es 123). Si otros pedidos ya lo usan, hace falta pagoCompartido.",
             example: "0012-3456-789",
+          },
+          pagoCompartido: {
+            type: "boolean",
+            enum: [true],
+            description:
+              "Solo en el segundo intento, después de un 409 OPERACION_YA_USADA: la dueña vio los otros pedidos que usan el número y afirma que la transferencia cubre también este. Solo vale el booleano true.",
           },
         },
       },
@@ -1308,6 +1314,11 @@ module.exports = {
           confirmado: { type: "boolean", description: "False si ya estaba confirmado." },
           numero: { type: "string", example: "VEL-4K7Q2X" },
           motivo: { type: "string", enum: ["YA_CONFIRMADO"], description: "Solo cuando confirmado es false." },
+          compartidaCon: {
+            type: "array",
+            items: { type: "string", example: "VEL-4K7Q2X" },
+            description: "Solo en un pago compartido: los otros pedidos que usan el mismo número de operación.",
+          },
         },
       },      
       VentaPanelEntrada: {

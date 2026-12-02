@@ -1,83 +1,65 @@
 const SequelizePedidoRepository = require("../../src/repositories/sequelize/SequelizePedidoRepository");
 
 /**
- * @description Error como el que tira Sequelize ante un índice único repetido.
- * @param {string} indice - Nombre del índice en el mensaje.
- * @param {number} [errno=1062] - Número de error de MySQL.
- * @returns {Error} El error, con su `parent` del driver.
+ * @description Repositorio con los modelos simulados, dentro de una transacción falsa.
+ * @param {Object} simulados - Pedido y sequelize.query simulados.
+ * @returns {{repo: SequelizePedidoRepository, transaccion: Object}} El repositorio y
+ *   la transacción que reciben las consultas.
  */
-const unicoRepetido = (indice, errno = 1062) => {
-  const error = new Error("Validation error");
-  error.name = "SequelizeUniqueConstraintError";
-  error.parent = {
-    errno,
-    code: "ER_DUP_ENTRY",
-    sqlMessage: `Duplicate entry 'x' for key '${indice}'`,
-  };
-  return error;
+const armar = ({ Pedido = {}, query = jest.fn() } = {}) => {
+  const transaccion = { LOCK: { UPDATE: "UPDATE" } };
+  const repo = new SequelizePedidoRepository({
+    Pedido,
+    sequelize: { transaction: (trabajo) => trabajo(transaccion), query },
+  });
+  return { repo, transaccion };
 };
 
-/**
- * @description Repositorio con Pedido.update y Pedido.findOne simulados, dentro de
- * una transacción falsa.
- * @param {Object} pedido - Métodos simulados del modelo.
- * @returns {SequelizePedidoRepository} El repositorio.
- */
-const armar = (pedido) =>
-  new SequelizePedidoRepository({
-    Pedido: pedido,
-    sequelize: { transaction: (trabajo) => trabajo({}) },
+describe("bloquearOperacionBanco", () => {
+  it("crea o bloquea la fila en una sola sentencia, con el número como parámetro", async () => {
+    const query = jest.fn().mockResolvedValue([]);
+    const { repo, transaccion } = armar({ query });
+
+    await repo.transaccion((tx) => tx.bloquearOperacionBanco("123456"));
+
+    const [sql, opciones] = query.mock.calls[0];
+    expect(sql).toMatch(/^INSERT INTO operaciones_banco \(operacion\) VALUES \(\?\)/);
+    expect(sql).toMatch(/ON DUPLICATE KEY UPDATE operacion = operacion$/);
+    expect(sql).not.toContain("123456");
+    expect(opciones).toEqual({ replacements: ["123456"], transaction: transaccion });
   });
+});
 
-describe("guardarOperacionBanco y el índice único", () => {
-  it.each(["pedidos.ux_pedidos_operacion_banco", "ux_pedidos_operacion_banco"])(
-    "un 1062 sobre %s se traduce a OPERACION_YA_USADA",
-    async (indice) => {
-      const repo = armar({ update: jest.fn().mockRejectedValue(unicoRepetido(indice)) });
+describe("bloquearGrupoOperacion", () => {
+  it("lee con FOR UPDATE, por el número y en orden de id, solo lo que muestra el 409", async () => {
+    const fila = {
+      id: 2,
+      numero: "VEL-BBBBBB",
+      total: "18500.00",
+      estadoPago: "aprobado",
+      estadoPedido: "nuevo",
+      revisionPagoDesde: null,
+    };
+    const findAll = jest.fn().mockResolvedValue([{ toJSON: () => fila }]);
+    const { repo, transaccion } = armar({ Pedido: { findAll } });
 
-      await expect(repo.transaccion((tx) => tx.guardarOperacionBanco(1, "123456"))).rejects.toThrow(
-        "OPERACION_YA_USADA"
-      );
-    }
-  );
+    const r = await repo.transaccion((tx) => tx.bloquearGrupoOperacion("123456"));
 
-  it.each(["pedidos.numero", "ux_pedidos_clave_venta", "PRIMARY"])(
-    "un 1062 sobre otro índice (%s) sigue tal cual",
-    async (indice) => {
-      const original = unicoRepetido(indice);
-      const repo = armar({ update: jest.fn().mockRejectedValue(original) });
-
-      await expect(repo.transaccion((tx) => tx.guardarOperacionBanco(1, "123456"))).rejects.toBe(
-        original
-      );
-    }
-  );
-
-  it("otro errno con el nombre del índice en el mensaje sigue tal cual", async () => {
-    const original = unicoRepetido("ux_pedidos_operacion_banco", 1406);
-    const repo = armar({ update: jest.fn().mockRejectedValue(original) });
-
-    await expect(repo.transaccion((tx) => tx.guardarOperacionBanco(1, "123456"))).rejects.toBe(
-      original
-    );
+    expect(r).toEqual([fila]);
+    expect(findAll).toHaveBeenCalledWith({
+      attributes: ["id", "numero", "total", "estadoPago", "estadoPedido", "revisionPagoDesde"],
+      where: { operacionBanco: "123456" },
+      order: [["id", "ASC"]],
+      transaction: transaccion,
+      lock: "UPDATE",
+    });
   });
+});
 
-  it("un error sin parent (por ejemplo, de conexión) sigue tal cual", async () => {
-    const original = new Error("ECONNRESET");
-    const repo = armar({ update: jest.fn().mockRejectedValue(original) });
-
-    await expect(repo.transaccion((tx) => tx.guardarOperacionBanco(1, "123456"))).rejects.toBe(
-      original
-    );
-  });
-
+describe("guardarOperacionBanco", () => {
   it("guarda solo esa columna, en ese pedido y en la transacción", async () => {
     const update = jest.fn().mockResolvedValue([1]);
-    const transaccion = {};
-    const repo = new SequelizePedidoRepository({
-      Pedido: { update },
-      sequelize: { transaction: (trabajo) => trabajo(transaccion) },
-    });
+    const { repo, transaccion } = armar({ Pedido: { update } });
 
     await repo.transaccion((tx) => tx.guardarOperacionBanco(7, "123456"));
 
@@ -88,26 +70,19 @@ describe("guardarOperacionBanco y el índice único", () => {
   });
 });
 
-describe("buscarPorOperacionBanco", () => {
-  it("devuelve solo el id y el número del pedido que lo usa", async () => {
-    const findOne = jest
-      .fn()
-      .mockResolvedValue({ toJSON: () => ({ id: 2, numero: "VEL-BBBBBB" }) });
-    const repo = armar({ findOne });
+describe("esBloqueoMutuo", () => {
+  const { repo } = armar();
 
-    const r = await repo.transaccion((tx) => tx.buscarPorOperacionBanco("123456"));
-
-    expect(r).toEqual({ id: 2, numero: "VEL-BBBBBB" });
-    expect(findOne).toHaveBeenCalledWith(
-      expect.objectContaining({ attributes: ["id", "numero"], where: { operacionBanco: "123456" } })
-    );
+  it("reconoce el deadlock de InnoDB por su errno (1213)", () => {
+    expect(repo.esBloqueoMutuo({ parent: { errno: 1213 } })).toBe(true);
   });
 
-  it("sin pedido, null", async () => {
-    const repo = armar({ findOne: jest.fn().mockResolvedValue(null) });
-
-    await expect(
-      repo.transaccion((tx) => tx.buscarPorOperacionBanco("123456"))
-    ).resolves.toBeNull();
+  it.each([
+    ["un lock wait timeout (1205)", { parent: { errno: 1205 } }],
+    ["un duplicado (1062)", { parent: { errno: 1062 } }],
+    ["un error sin parent", new Error("ECONNRESET")],
+    ["undefined", undefined],
+  ])("no confunde %s con un deadlock", (_caso, error) => {
+    expect(repo.esBloqueoMutuo(error)).toBe(false);
   });
 });

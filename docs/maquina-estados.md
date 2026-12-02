@@ -260,22 +260,60 @@ entró. Sin eso, 400 `DATOS_INVALIDOS`. Cualquier otro campo del cuerpo se ignor
 usuario sale de la sesión y el estado lo decide el servicio. Confirmar dos veces no
 es un error: `YA_CONFIRMADO`, sin un segundo mail.
 
-**Número de operación del banco (01/12, threat model de pagos, fila 5).** La
-confirmación también trae `numeroOperacion`, el número que muestra el banco para esa
-transferencia. Se normaliza (`src/utils/operacionBanco.js`): se sacan espacios,
-guiones y puntos ASCII; lo que queda tiene que ser de 4 a 40 letras o dígitos ASCII
-(cualquier otro carácter se rechaza, no se saca); se pasa a mayúsculas y se sacan los
-ceros a la izquierda. Si no se puede normalizar, 400 `DATOS_INVALIDOS` con
-`details.numeroOperacion`. El número normalizado se guarda en `pedidos.operacion_banco`
-y va en el detalle del evento. Si otro pedido ya lo usa, 409 `OPERACION_YA_USADA` con
-`details.pedido` (el número de ese pedido) y no se escribe nada: es la misma plata
-confirmando dos pedidos. El control real es el índice único
-`ux_pedidos_operacion_banco`: si dos confirmaciones pasan el chequeo al mismo tiempo,
-la base frena la segunda, que también responde `OPERACION_YA_USADA` (sin
-`details.pedido`). Un doble clic sigue siendo `YA_CONFIRMADO`, aunque traiga otro
-número. Solo la confirmación lo pide: ni el aviso de la clienta ni la venta en
-persona lo piden. Supuesto: una sola cuenta bancaria; con dos, la cuenta tendría que
-entrar en la unicidad.
+**Número de operación del banco (01/12, threat model de pagos, fila 5; opción 2
+aprobada por el mentor).** La confirmación también trae `numeroOperacion`, el número
+que muestra el banco para esa transferencia. Se normaliza
+(`src/utils/operacionBanco.js`): se sacan espacios, guiones y puntos ASCII; lo que
+queda tiene que ser de 4 a 40 letras o dígitos ASCII (cualquier otro carácter se
+rechaza, no se saca); se pasa a mayúsculas y se sacan los ceros a la izquierda. Si no
+se puede normalizar, 400 `DATOS_INVALIDOS` con `details.numeroOperacion`.
+
+Cada número tiene una fila en `operaciones_banco`, y `pedidos.operacion_banco` apunta
+a ella con una clave foránea. Varios pedidos pueden compartir un número (una
+transferencia que paga varios pedidos), pero nunca en el primer intento:
+
+- Si ningún otro pedido lo usa: confirma.
+- Si otros lo usan y no vino `pagoCompartido: true`: 409 `OPERACION_YA_USADA` con
+  `details.pedidos` (número, total, estado del pago y del pedido de cada uno) y
+  `details.sumaConEste` (los devueltos aparecen, pero no suman). No escribe nada.
+- Si alguno de esos pedidos tiene una revisión de pago pendiente: 409
+  `REVISION_DE_PAGO_PENDIENTE` con `details.pedido`, aunque venga `pagoCompartido`.
+- Si otros lo usan y vino `pagoCompartido: true`: confirma y deja un evento en
+  **cada** pedido del grupo ("Transferencia compartida con VEL-X (operación N)"), con
+  el usuario. Cada uso nuevo (tercer pedido, cuarto…) vuelve a pasar por el 409.
+
+Un doble clic sigue siendo `YA_CONFIRMADO`, aunque traiga otro número. Todo lo que no
+confirma, también el doble clic, termina en un error **dentro** de la transacción,
+para que se deshaga la fila de `operaciones_banco` que se acaba de crear. Solo la
+confirmación pide el número: ni el aviso de la clienta ni la venta en persona lo
+piden. Supuesto: una sola cuenta bancaria (un CVU de Mercado Pago, con números de 12
+dígitos sin ceros adelante, verificado el 01/12); con dos cuentas, la cuenta tendría
+que entrar en la clave.
+
+### Orden de bloqueos (regla de todo el sistema)
+
+Toda transacción que bloquee una operación bancaria **y** pedidos lo hace en este
+orden, sin excepciones:
+
+1. La operación: `INSERT … ON DUPLICATE KEY UPDATE` sobre `operaciones_banco`
+   (crea o bloquea la fila en una sentencia; un `SELECT … FOR UPDATE` sobre una fila
+   inexistente bloquearía un hueco que otra transacción también puede tomar).
+2. Los pedidos que usan esa operación: una lectura con bloqueo por el índice
+   `ix_pedidos_operacion_banco`, que los bloquea en orden de id.
+3. El pedido que se está tocando, por clave primaria.
+
+Si un camino nuevo (por ejemplo, revertir una confirmación, fila 6 del threat model)
+bloquea un pedido y después la operación, se arma un ciclo y aparecen deadlocks bajo
+carga, no en los tests. Aun con el orden, InnoDB puede elegir una víctima: la
+transacción se deshace entera y la confirmación se repite una vez; si vuelve a
+chocar, 409 `CONFLICTO_REINTENTABLE`.
+
+Se usan dos lecturas por índice en lugar de una con `OR` (`WHERE id = :id OR
+operacion_banco = :n`): el `EXPLAIN` en MySQL 9.7.2 (02/12) mostró que esa consulta
+se resuelve uniendo dos recorridos de índice, y que bloquea en el orden en que los
+recorre (el `ORDER BY` ordena el resultado, no los bloqueos). El plan, además, depende
+de las estadísticas. Con dos lecturas por índice, el orden de los bloqueos queda
+escrito en el código.
 
 ### Interfaz del servicio
 
@@ -310,9 +348,12 @@ registrarAviso(pedidoId, aviso);
 /**
  * @description Aprueba a mano el pago de una transferencia verificada en el banco.
  * @param {number} pedidoId - Id del pedido.
- * @param {{usuarioId: number, verificadoEnBanco: boolean, numeroOperacion: string}} confirmacion
- * @returns {Promise<{confirmado: boolean, numero: string, motivo?: "YA_CONFIRMADO"}>}
- * @throws {Error} DATOS_INVALIDOS, NO_ENCONTRADO, PEDIDO_NO_PAGABLE, OPERACION_YA_USADA
+ * @param {{usuarioId: number, verificadoEnBanco: boolean, numeroOperacion: string,
+ *   pagoCompartido?: true}} confirmacion
+ * @returns {Promise<{confirmado: boolean, numero: string, motivo?: "YA_CONFIRMADO",
+ *   compartidaCon?: string[]}>}
+ * @throws {Error} DATOS_INVALIDOS, NO_ENCONTRADO, PEDIDO_NO_PAGABLE, OPERACION_YA_USADA,
+ *   REVISION_DE_PAGO_PENDIENTE, CONFLICTO_REINTENTABLE
  */
 confirmarPagoTransferencia(pedidoId, confirmacion);
 ```
@@ -334,6 +375,7 @@ Los cambios de pago (webhook y vencimiento) están en `registrarResultadoPago` y
 | `PEDIDO_YA_PAGADO`      | 409  |
 | `PEDIDO_VENCIDO`        | 409  |
 | `OPERACION_YA_USADA`    | 409  |
+| `CONFLICTO_REINTENTABLE` | 409 |
 
 ---
 
@@ -354,8 +396,9 @@ Estos casos son obligatorios, están en el `AGENTS.md` sección 10:
 - No se cancela a mano un pedido con link de Mercado Pago, aunque haya vencido.
 - Una transferencia no pasa a `aprobado` con el aviso, solo con la confirmación del
   panel, y la confirmación exige `verificadoEnBanco` exactamente `true`.
-- La confirmación exige un número de operación válido, y el mismo número (escrito
-  con o sin separadores o ceros a la izquierda) no confirma dos pedidos, tampoco con
-  dos confirmaciones simultáneas.
+- La confirmación exige un número de operación válido. Un número que ya usan otros
+  pedidos (escrito con o sin separadores o ceros a la izquierda) no confirma en el
+  primer intento, tampoco con dos confirmaciones simultáneas; con `pagoCompartido`
+  confirma y deja un evento en cada pedido del grupo.
 - El operador no tiene `PAGOS_CONFIRMAR`.
 - Varios avisos simultáneos sobre el mismo pedido dejan un solo evento.

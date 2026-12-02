@@ -19,6 +19,16 @@ class PedidoRepository {
   }
 
   /**
+   * @description Indica si un error es un deadlock de la base: la transacción ya se
+   * deshizo entera y se puede repetir desde el principio.
+   * @param {Error} _error - Error de una transacción.
+   * @returns {boolean} true si es un deadlock.
+   */
+  esBloqueoMutuo(_error) {
+    return false;
+  }
+
+  /**
    * @description Busca un pedido por su número público, con sus ítems.
    * @param {string} _numero - Número del pedido, por ejemplo "VEL-4K7Q2X".
    * @returns {Promise<Object|null>} Pedido crudo, o null si no existe.
@@ -236,12 +246,24 @@ class PedidoTransaccion {
   }
 
   /**
-   * @description Busca el pedido que ya usó un número de operación del banco.
+   * @description Crea o bloquea la fila de un número de operación del banco. Es el
+   * primer lock de la confirmación: operación, después pedidos.
    * @param {string} _operacion - Número normalizado.
-   * @returns {Promise<{id: number, numero: string}|null>} El pedido, o null.
+   * @returns {Promise<void>}
    */
-  async buscarPorOperacionBanco(_operacion) {
-    throw new Error("Metodo buscarPorOperacionBanco no implementado");
+  async bloquearOperacionBanco(_operacion) {
+    throw new Error("Metodo bloquearOperacionBanco no implementado");
+  }
+
+  /**
+   * @description Lee con bloqueo, en orden de id, los pedidos que ya usan un número
+   * de operación.
+   * @param {string} _operacion - Número normalizado.
+   * @returns {Promise<Array<Object>>} id, numero, total, estadoPago, estadoPedido y
+   *   revisionPagoDesde de cada uno.
+   */
+  async bloquearGrupoOperacion(_operacion) {
+    throw new Error("Metodo bloquearGrupoOperacion no implementado");
   }
 
   /**
@@ -250,7 +272,6 @@ class PedidoTransaccion {
    * @param {number} _pedidoId - Id del pedido.
    * @param {string} _operacion - Número normalizado.
    * @returns {Promise<void>}
-   * @throws {Error} OPERACION_YA_USADA si otro pedido lo guardó primero (índice único).
    */
   async guardarOperacionBanco(_pedidoId, _operacion) {
     throw new Error("Metodo guardarOperacionBanco no implementado");

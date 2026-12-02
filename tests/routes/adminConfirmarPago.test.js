@@ -75,8 +75,43 @@ describe("POST /admin/pedidos/:id/pago-confirmado", () => {
       usuarioId: 42,
       verificadoEnBanco: true,
       numeroOperacion: "0012-3456 789",
+      pagoCompartido: undefined,
     });
   });
+
+  test("pagoCompartido true llega al servicio", async () => {
+    confirmarPagoTransferencia.mockResolvedValue({
+      confirmado: true,
+      numero: "VEL-AAAAAA",
+      compartidaCon: ["VEL-BBBBBB"],
+    });
+
+    const respuesta = await confirmar({
+      verificadoEnBanco: true,
+      numeroOperacion: "123456",
+      pagoCompartido: true,
+    });
+
+    expect(respuesta.status).toBe(200);
+    expect(confirmarPagoTransferencia).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ pagoCompartido: true })
+    );
+  });
+
+  test.each([false, "true", 1, null, {}])(
+    "pagoCompartido %j responde 400 y no confirma",
+    async (valor) => {
+      const respuesta = await confirmar({
+        verificadoEnBanco: true,
+        numeroOperacion: "123456",
+        pagoCompartido: valor,
+      });
+
+      expect(respuesta.status).toBe(400);
+      expect(confirmarPagoTransferencia).not.toHaveBeenCalled();
+    }
+  );
 
   test.each([
     ["sin número", {}],
@@ -102,26 +137,29 @@ describe("POST /admin/pedidos/:id/pago-confirmado", () => {
     expect(confirmarPagoTransferencia).not.toHaveBeenCalled();
   });
 
-  test("el número usado en otro pedido: 409 OPERACION_YA_USADA con el número del pedido", async () => {
+  test("el número usado en otros pedidos: 409 OPERACION_YA_USADA con el grupo y la suma", async () => {
+    const details = {
+      pedidos: [
+        { numero: "VEL-BBBBBB", total: "18500.00", estadoPago: "aprobado", estadoPedido: "nuevo" },
+      ],
+      sumaConEste: "31200.50",
+    };
     confirmarPagoTransferencia.mockRejectedValue(
-      Object.assign(new Error("OPERACION_YA_USADA"), { details: { pedido: "VEL-BBBBBB" } })
+      Object.assign(new Error("OPERACION_YA_USADA"), { details })
     );
 
     const respuesta = await confirmar({ verificadoEnBanco: true, numeroOperacion: "123456" });
 
     expect(respuesta.status).toBe(409);
-    expect(await respuesta.json()).toEqual({
-      error: "OPERACION_YA_USADA",
-      details: { pedido: "VEL-BBBBBB" },
-    });
+    expect(await respuesta.json()).toEqual({ error: "OPERACION_YA_USADA", details });
   });
 
-  test("si lo frenó el índice (sin el número del otro pedido): 409 sin details", async () => {
-    confirmarPagoTransferencia.mockRejectedValue(new Error("OPERACION_YA_USADA"));
+  test("dos deadlocks seguidos: 409 CONFLICTO_REINTENTABLE", async () => {
+    confirmarPagoTransferencia.mockRejectedValue(new Error("CONFLICTO_REINTENTABLE"));
 
     const respuesta = await confirmar({ verificadoEnBanco: true, numeroOperacion: "123456" });
 
     expect(respuesta.status).toBe(409);
-    expect(await respuesta.json()).toEqual({ error: "OPERACION_YA_USADA" });
+    expect(await respuesta.json()).toEqual({ error: "CONFLICTO_REINTENTABLE" });
   });
 });

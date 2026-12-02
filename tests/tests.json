@@ -6419,6 +6419,51 @@
           ]
         },
         {
+          "name": "POST pago-confirmado con pagoCompartido como texto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{ped_id}}/pago-confirmado",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{ped_id}}",
+                "pago-confirmado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"verificadoEnBanco\": true, \"numeroOperacion\": \"NW{{$timestamp}}\", \"pagoCompartido\": \"true\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Marca el campo', () => pm.expect(pm.response.json().details).to.have.property('pagoCompartido'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST pago-confirmado con numeroOperacion en digitos de ancho completo",
           "request": {
             "method": "POST",
