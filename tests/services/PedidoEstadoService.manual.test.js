@@ -37,6 +37,7 @@ function crearRepositorio({ pedidos = [pedido()], items = [], stock = {} } = {})
     stock: { ...stock },
     eventos: [],
     emails: [],
+    operaciones: [],
   };
   const buscar = (id) => estado.pedidos.find((p) => p.id === id);
 
@@ -71,6 +72,28 @@ function crearRepositorio({ pedidos = [pedido()], items = [], stock = {} } = {})
     encolarEmail: jest.fn(async (email) => {
       estado.emails.push(email);
     }),
+    // Crea la fila de la operación si no existe (como el INSERT … ON DUPLICATE KEY).
+    bloquearOperacionBanco: jest.fn(async (operacion) => {
+      if (!estado.operaciones.includes(operacion)) estado.operaciones.push(operacion);
+    }),
+    bloquearGrupoOperacion: jest.fn(async (operacion) =>
+      estado.pedidos
+        .filter((x) => x.operacionBanco === operacion)
+        .sort((a, b) => a.id - b.id)
+        .map(({ id, numero, total, estadoPago, estadoPedido, revisionPagoDesde }) => ({
+          id,
+          numero,
+          total,
+          estadoPago,
+          estadoPedido,
+          revisionPagoDesde: revisionPagoDesde ?? null,
+        }))
+    ),
+    // Como la clave foránea: el número tiene que estar en operaciones.
+    guardarOperacionBanco: jest.fn(async (id, operacion) => {
+      if (!estado.operaciones.includes(operacion)) throw new Error("FK operaciones_banco");
+      buscar(id).operacionBanco = operacion;
+    }),
   };
 
   return {
@@ -78,6 +101,7 @@ function crearRepositorio({ pedidos = [pedido()], items = [], stock = {} } = {})
       return estado;
     },
     tx,
+    esBloqueoMutuo: jest.fn((error) => error?.parent?.errno === 1213),
     transaccion: jest.fn(async (fn) => {
       const copia = JSON.parse(JSON.stringify(estado));
       try {
@@ -648,6 +672,7 @@ describe("confirmarPagoTransferencia", () => {
     servicio(repo).confirmarPagoTransferencia(1, {
       usuarioId: ADMIN,
       verificadoEnBanco: true,
+      numeroOperacion: "0012-3456 789",
       ...datos,
     });
 
@@ -760,6 +785,276 @@ describe("confirmarPagoTransferencia", () => {
       "confirmarPagoTransferencia"
     );
     expect(repo.transaccion).not.toHaveBeenCalled();
+  });
+
+  describe("número de operación del banco", () => {
+    /** Otro pedido, ya aprobado con el número 123456789. */
+    const yaConfirmado = (cambios = {}) =>
+      pedido({
+        id: 2,
+        numero: "VEL-BBBBBB",
+        medioPago: "transferencia",
+        estadoPago: "aprobado",
+        total: "18500.00",
+        operacionBanco: "123456789",
+        ...cambios,
+      });
+    const conGrupo = (...otros) => {
+      const repo = crearRepositorio({ pedidos: [avisado({ total: "12700.50" }), ...otros] });
+      repo.estado.operaciones.push("123456789");
+      return repo;
+    };
+
+    test("guarda el número normalizado, crea su operación y lo anota en el historial", async () => {
+      const repo = crearRepositorio({ pedidos: [avisado()] });
+
+      await confirmar(repo);
+
+      expect(repo.estado.operaciones).toEqual(["123456789"]);
+      expect(repo.estado.pedidos[0].operacionBanco).toBe("123456789");
+      expect(repo.estado.eventos[0].detalle).toContain("(operación 123456789)");
+    });
+
+    test("bloquea en orden: la operación, después el grupo, después el pedido", async () => {
+      const repo = crearRepositorio({ pedidos: [avisado()] });
+
+      await confirmar(repo);
+
+      const orden = [
+        repo.tx.bloquearOperacionBanco,
+        repo.tx.bloquearGrupoOperacion,
+        repo.tx.bloquearPedido,
+      ].map((fn) => fn.mock.invocationCallOrder[0]);
+      expect(orden).toEqual([...orden].sort((a, b) => a - b));
+      expect(repo.tx.bloquearGrupoOperacion).toHaveBeenCalledWith("123456789");
+    });
+
+    test.each([undefined, null, 123456, "", "12", "１２３４５", "12_34", "AB\nCD"])(
+      "con %j responde DATOS_INVALIDOS y no abre la transacción",
+      async (valor) => {
+        const repo = crearRepositorio({ pedidos: [avisado()] });
+
+        const error = await confirmar(repo, { numeroOperacion: valor }).catch((e) => e);
+
+        expect(error.message).toBe("DATOS_INVALIDOS");
+        expect(error.details).toEqual({ numeroOperacion: expect.any(String) });
+        expect(repo.transaccion).not.toHaveBeenCalled();
+      }
+    );
+
+    test.each([false, "true", 1, null])(
+      "pagoCompartido %j: DATOS_INVALIDOS sin abrir la transacción",
+      async (valor) => {
+        const repo = crearRepositorio({ pedidos: [avisado()] });
+
+        const error = await confirmar(repo, { pagoCompartido: valor }).catch((e) => e);
+
+        expect(error.message).toBe("DATOS_INVALIDOS");
+        expect(error.details).toEqual({ pagoCompartido: expect.any(String) });
+        expect(repo.transaccion).not.toHaveBeenCalled();
+      }
+    );
+
+    test("un número que usa otro pedido, sin pagoCompartido: 409 con el grupo y la suma, sin escribir nada", async () => {
+      const repo = conGrupo(yaConfirmado());
+
+      // Escrito distinto (ceros, separadores): es el mismo número.
+      const error = await confirmar(repo, { numeroOperacion: "000123.456.789" }).catch((e) => e);
+
+      expect(error.message).toBe("OPERACION_YA_USADA");
+      expect(error.details).toEqual({
+        pedidos: [
+          {
+            id: 2,
+            numero: "VEL-BBBBBB",
+            total: "18500.00",
+            estadoPago: "aprobado",
+            estadoPedido: "nuevo",
+          },
+        ],
+        sumaConEste: "31200.50",
+      });
+      expect(repo.estado.pedidos[0]).toMatchObject({ estadoPago: "pendiente" });
+      expect(repo.estado.pedidos[0].operacionBanco).toBeUndefined();
+      expect(repo.estado.eventos).toHaveLength(0);
+      expect(repo.estado.emails).toHaveLength(0);
+    });
+
+    test("un número nuevo que termina en 409 no deja su operación: el error deshace la transacción", async () => {
+      const repo = crearRepositorio({ pedidos: [avisado({ medioPago: "mercadopago" })] });
+
+      await expect(confirmar(repo)).rejects.toThrow("PEDIDO_NO_PAGABLE");
+      expect(repo.estado.operaciones).toEqual([]);
+    });
+
+    test("con pagoCompartido: confirma y deja un evento en cada pedido del grupo, con el usuario", async () => {
+      const repo = conGrupo(yaConfirmado());
+
+      const r = await confirmar(repo, { pagoCompartido: true });
+
+      expect(r).toEqual({ confirmado: true, numero: "VEL-AAAAAA", compartidaCon: ["VEL-BBBBBB"] });
+      expect(repo.estado.pedidos[0]).toMatchObject({
+        estadoPago: "aprobado",
+        operacionBanco: "123456789",
+      });
+      expect(repo.estado.eventos).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            pedidoId: 1,
+            usuarioId: ADMIN,
+            detalle: expect.stringContaining("Compartida con VEL-BBBBBB."),
+          }),
+          expect.objectContaining({
+            pedidoId: 2,
+            usuarioId: ADMIN,
+            origen: "panel",
+            estadoAnterior: "aprobado",
+            estadoNuevo: "aprobado",
+            detalle: "Transferencia compartida con VEL-AAAAAA (operación 123456789).",
+          }),
+        ])
+      );
+    });
+
+    test("un tercer pedido vuelve a pasar por el 409, con los dos anteriores y la suma de los tres", async () => {
+      const repo = conGrupo(
+        yaConfirmado(),
+        yaConfirmado({ id: 3, numero: "VEL-CCCCCC", total: "1000.00" })
+      );
+
+      const error = await confirmar(repo).catch((e) => e);
+
+      expect(error.message).toBe("OPERACION_YA_USADA");
+      expect(error.details.pedidos.map((p) => p.numero)).toEqual(["VEL-BBBBBB", "VEL-CCCCCC"]);
+      // Con el id, para que el panel enlace a cada pedido.
+      expect(error.details.pedidos.map((p) => p.id)).toEqual([2, 3]);
+      expect(error.details.sumaConEste).toBe("32200.50");
+    });
+
+    test("un pedido devuelto del grupo aparece, pero no suma", async () => {
+      const repo = conGrupo(yaConfirmado({ estadoPago: "devuelto" }));
+
+      const error = await confirmar(repo).catch((e) => e);
+
+      expect(error.details.pedidos[0]).toMatchObject({
+        numero: "VEL-BBBBBB",
+        estadoPago: "devuelto",
+      });
+      expect(error.details.sumaConEste).toBe("12700.50");
+    });
+
+    test("un pedido del grupo con revisión pendiente bloquea, aunque venga pagoCompartido", async () => {
+      const repo = conGrupo(yaConfirmado({ revisionPagoDesde: AHORA }));
+
+      const error = await confirmar(repo, { pagoCompartido: true }).catch((e) => e);
+
+      expect(error.message).toBe("REVISION_DE_PAGO_PENDIENTE");
+      expect(error.details).toEqual({ pedido: "VEL-BBBBBB" });
+      expect(repo.estado.pedidos[0]).toMatchObject({ estadoPago: "pendiente" });
+      expect(repo.estado.eventos).toHaveLength(0);
+    });
+
+    test("pagoCompartido sin otros pedidos confirma normal y no se anota como compartido", async () => {
+      const repo = crearRepositorio({ pedidos: [avisado()] });
+
+      const r = await confirmar(repo, { pagoCompartido: true });
+
+      expect(r).toEqual({ confirmado: true, numero: "VEL-AAAAAA" });
+      expect(repo.estado.eventos).toHaveLength(1);
+      expect(repo.estado.eventos[0].detalle).not.toContain("Compartida");
+    });
+
+    test("el doble clic sigue siendo YA_CONFIRMADO y no deja la operación nueva", async () => {
+      const repo = crearRepositorio({
+        pedidos: [avisado({ estadoPago: "aprobado", operacionBanco: "999999" })],
+      });
+      repo.estado.operaciones.push("999999");
+
+      const r = await confirmar(repo, { pagoCompartido: true });
+
+      expect(r).toEqual({ confirmado: false, numero: "VEL-AAAAAA", motivo: "YA_CONFIRMADO" });
+      expect(repo.estado.operaciones).toEqual(["999999"]);
+      expect(repo.tx.guardarOperacionBanco).not.toHaveBeenCalled();
+      expect(repo.estado.eventos).toHaveLength(0);
+    });
+
+    test("repetir una confirmación compartida no duplica eventos en el grupo", async () => {
+      const repo = conGrupo(yaConfirmado());
+      await confirmar(repo, { pagoCompartido: true });
+      const eventos = repo.estado.eventos.length;
+
+      const r = await confirmar(repo, { pagoCompartido: true });
+
+      expect(r.motivo).toBe("YA_CONFIRMADO");
+      expect(repo.estado.eventos).toHaveLength(eventos);
+    });
+
+    test("un deadlock se reintenta una vez; el segundo intento confirma", async () => {
+      const repo = crearRepositorio({ pedidos: [avisado()] });
+      const deadlock = Object.assign(new Error("Deadlock found"), { parent: { errno: 1213 } });
+      repo.tx.bloquearGrupoOperacion.mockRejectedValueOnce(deadlock);
+
+      const r = await confirmar(repo);
+
+      expect(r).toEqual({ confirmado: true, numero: "VEL-AAAAAA" });
+      expect(repo.transaccion).toHaveBeenCalledTimes(2);
+      expect(repo.estado.eventos).toHaveLength(1);
+    });
+
+    test("dos deadlocks seguidos: CONFLICTO_REINTENTABLE y nada escrito", async () => {
+      const repo = crearRepositorio({ pedidos: [avisado()] });
+      const deadlock = Object.assign(new Error("Deadlock found"), { parent: { errno: 1213 } });
+      repo.tx.bloquearGrupoOperacion.mockRejectedValue(deadlock);
+
+      await expect(confirmar(repo)).rejects.toThrow("CONFLICTO_REINTENTABLE");
+      expect(repo.transaccion).toHaveBeenCalledTimes(2);
+      expect(repo.estado.operaciones).toEqual([]);
+      expect(repo.estado.pedidos[0]).toMatchObject({ estadoPago: "pendiente" });
+    });
+
+    test("otro error de la base no se reintenta", async () => {
+      const repo = crearRepositorio({ pedidos: [avisado()] });
+      repo.tx.bloquearGrupoOperacion.mockRejectedValueOnce(
+        Object.assign(new Error("Lock wait timeout"), { parent: { errno: 1205 } })
+      );
+
+      await expect(confirmar(repo)).rejects.toThrow("Lock wait timeout");
+      expect(repo.transaccion).toHaveBeenCalledTimes(1);
+    });
+
+    test("si falla el evento de otro pedido del grupo, no queda nada: ni la aprobación ni el número", async () => {
+      const repo = conGrupo(yaConfirmado());
+      repo.tx.registrarEvento.mockImplementation(async (evento) => {
+        if (evento.pedidoId === 2) throw new Error("falla el evento");
+        repo.estado.eventos.push(evento);
+      });
+
+      await expect(confirmar(repo, { pagoCompartido: true })).rejects.toThrow("falla el evento");
+      expect(repo.estado.pedidos[0]).toMatchObject({ estadoPago: "pendiente" });
+      expect(repo.estado.pedidos[0].operacionBanco).toBeUndefined();
+      expect(repo.estado.eventos).toHaveLength(0);
+    });
+
+    test("un pedido que no se puede pagar no guarda el número", async () => {
+      const repo = crearRepositorio({ pedidos: [avisado({ medioPago: "mercadopago" })] });
+
+      await expect(confirmar(repo)).rejects.toThrow("PEDIDO_NO_PAGABLE");
+      expect(repo.tx.guardarOperacionBanco).not.toHaveBeenCalled();
+    });
+
+    test("el aviso de la clienta no pide ni guarda número de operación", async () => {
+      const repo = crearRepositorio({
+        pedidos: [
+          avisado({ comprobanteInformadoEn: null, expiraEn: new Date(AHORA.getTime() + HORA) }),
+        ],
+      });
+
+      await expect(servicio(repo).registrarAviso(1, { origen: "cliente" })).resolves.toMatchObject({
+        registrado: true,
+      });
+      expect(repo.tx.bloquearOperacionBanco).not.toHaveBeenCalled();
+      expect(repo.tx.guardarOperacionBanco).not.toHaveBeenCalled();
+    });
   });
 });
 

@@ -6307,7 +6307,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\"verificadoEnBanco\": true}",
+              "raw": "{\"verificadoEnBanco\": true, \"numeroOperacion\": \"NW{{$timestamp}}{{$randomInt}}\"}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6352,7 +6352,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\"verificadoEnBanco\": \"true\"}",
+              "raw": "{\"verificadoEnBanco\": \"true\", \"numeroOperacion\": \"NW{{$timestamp}}{{$randomInt}}\"}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6368,6 +6368,141 @@
                 "exec": [
                   "pm.test('Responde 400', () => pm.response.to.have.status(400));",
                   "pm.test('Marca el campo', () => pm.expect(pm.response.json().details).to.have.property('verificadoEnBanco'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST pago-confirmado sin numeroOperacion",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{ped_id}}/pago-confirmado",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{ped_id}}",
+                "pago-confirmado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"verificadoEnBanco\": true}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Marca el campo', () => pm.expect(pm.response.json().details).to.have.property('numeroOperacion'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST pago-confirmado con pagoCompartido como texto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{ped_id}}/pago-confirmado",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{ped_id}}",
+                "pago-confirmado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"verificadoEnBanco\": true, \"numeroOperacion\": \"NW{{$timestamp}}\", \"pagoCompartido\": \"true\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Marca el campo', () => pm.expect(pm.response.json().details).to.have.property('pagoCompartido'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST pago-confirmado con numeroOperacion en digitos de ancho completo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{ped_id}}/pago-confirmado",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{ped_id}}",
+                "pago-confirmado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"verificadoEnBanco\": true, \"numeroOperacion\": \"１２３４５６\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Marca el campo', () => pm.expect(pm.response.json().details).to.have.property('numeroOperacion'));"
                 ]
               }
             }
@@ -6535,7 +6670,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\"verificadoEnBanco\": true, \"usuarioId\": 999999, \"estadoPago\": \"rechazado\"}",
+              "raw": "{\"verificadoEnBanco\": true, \"numeroOperacion\": \"NW{{$timestamp}}{{$randomInt}}\", \"usuarioId\": 999999, \"estadoPago\": \"rechazado\"}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6580,7 +6715,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\"verificadoEnBanco\": true}",
+              "raw": "{\"verificadoEnBanco\": true, \"numeroOperacion\": \"NW{{$timestamp}}{{$randomInt}}\"}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6778,7 +6913,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\"verificadoEnBanco\": true}",
+              "raw": "{\"verificadoEnBanco\": true, \"numeroOperacion\": \"NW{{$timestamp}}{{$randomInt}}\"}",
               "options": {
                 "raw": {
                   "language": "json"

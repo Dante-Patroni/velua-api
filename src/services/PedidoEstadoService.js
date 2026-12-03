@@ -4,6 +4,8 @@ const {
   validarTransicion,
 } = require("./transicionesPedido");
 const { encolarParaClienta } = require("./mailsClienta");
+const { normalizarOperacion } = require("../utils/operacionBanco");
+const { aCentavos, aImporte } = require("../utils/dinero");
 
 /** Resultados del procesador que mueven el estado de pago. */
 const RESULTADOS_PAGO = Object.freeze(["aprobado", "rechazado"]);
@@ -121,6 +123,49 @@ const plazoTrasAviso = (expiraEn, ahora) => {
   const conAviso = ahora.getTime() + PLAZO_AVISO_HORAS * 60 * 60 * 1000;
   const actual = expiraEn ? new Date(expiraEn).getTime() : Number.NEGATIVE_INFINITY;
   return new Date(Math.max(conAviso, actual));
+};
+
+/**
+ * Resultado de una confirmación que no cambia nada (el doble clic). Se lanza dentro
+ * de la transacción para que se deshaga lo que se escribió al bloquear (la fila de
+ * la operación) y se devuelve afuera como un resultado normal.
+ */
+class SinCambios extends Error {
+  /**
+   * @description Guarda el resultado para devolverlo fuera de la transacción.
+   * @param {Object} resultado - Lo que se le responde al panel.
+   */
+  constructor(resultado) {
+    super("SIN_CAMBIOS");
+    this.resultado = resultado;
+  }
+}
+
+/** Estados del pago de otro pedido del grupo cuyo total no suma: la plata volvió. */
+const PAGOS_QUE_NO_SUMAN = Object.freeze(["devuelto"]);
+
+/**
+ * @description Lo que ve la dueña antes de aceptar un pago compartido: cada pedido
+ * que ya usa el número, con su estado y su total, y la suma con el que confirma.
+ * Los pedidos devueltos aparecen, pero no suman.
+ * @param {Array<Object>} otros - Pedidos que ya usan el número.
+ * @param {Object} pedido - El que se está confirmando.
+ * @returns {{pedidos: Array<Object>, sumaConEste: string}} details del 409. Cada pedido
+ *   lleva su id para que el panel enlace a su detalle (solo admin ve este 409).
+ */
+const detalleDelGrupo = (otros, pedido) => {
+  const suman = otros.filter((p) => !PAGOS_QUE_NO_SUMAN.includes(p.estadoPago));
+  const centavos = suman.reduce((acc, p) => acc + aCentavos(String(p.total)), 0);
+  return {
+    pedidos: otros.map((p) => ({
+      id: p.id,
+      numero: p.numero,
+      total: aImporte(aCentavos(String(p.total))),
+      estadoPago: p.estadoPago,
+      estadoPedido: p.estadoPedido,
+    })),
+    sumaConEste: aImporte(centavos + aCentavos(String(pedido.total))),
+  };
 };
 
 /**
@@ -495,55 +540,181 @@ class PedidoEstadoService {
    * Usa los mismos efectos que una aprobación de Mercado Pago, sin sus datos.
    * Se puede confirmar con la reserva vencida, mientras el pedido no esté cancelado.
    *
+   * Exige el número de operación del banco (threat model de pagos, fila 5; opción 2
+   * aprobada por el mentor el 01/12), normalizado (utils/operacionBanco.js). Un
+   * número que ya usaron otros pedidos (una transferencia que paga varios pedidos)
+   * nunca se acepta en el primer intento: responde OPERACION_YA_USADA con esos
+   * pedidos, sus estados, sus totales y la suma con este. Solo con `pagoCompartido`
+   * en true se confirma, y queda un evento en cada pedido del grupo.
+   *
+   * **Orden de bloqueos** (regla de todo el sistema, docs/maquina-estados.md):
+   * primero la operación (operaciones_banco), después los pedidos del grupo en orden
+   * de id, y al final este pedido. Si InnoDB igual elige esta transacción en un
+   * deadlock, ya la deshizo entera: se repite una vez; si vuelve a pasar,
+   * CONFLICTO_REINTENTABLE.
+   *
+   * Todo lo que no confirma (también el doble clic) termina lanzando un error dentro
+   * de la transacción, para que se deshaga la fila de la operación que se creó al
+   * bloquearla.
+   *
    * @param {number} pedidoId - Id del pedido.
    * @param {Object} confirmacion - Quién confirma.
    * @param {number} confirmacion.usuarioId - Usuario de la sesión.
    * @param {boolean} confirmacion.verificadoEnBanco - Tiene que ser exactamente true:
    *   la dueña afirma que miró el banco.
-   * @returns {Promise<{confirmado: boolean, numero: string, motivo?: string}>}
-   *   confirmado en false si ya estaba aprobado (motivo YA_CONFIRMADO).
-   * @throws {Error} DATOS_INVALIDOS (sin la verificación), NO_ENCONTRADO o
-   *   PEDIDO_NO_PAGABLE (no es transferencia, o está cancelado o devuelto).
+   * @param {string} confirmacion.numeroOperacion - Número de operación del banco.
+   * @param {boolean} [confirmacion.pagoCompartido] - true solo en el segundo intento,
+   *   después de ver los otros pedidos: la dueña afirma que la transferencia cubre
+   *   también este pedido. No se guarda: vale para esta confirmación.
+   * @returns {Promise<{confirmado: boolean, numero: string, motivo?: string,
+   *   compartidaCon?: string[]}>} confirmado en false si ya estaba aprobado (motivo
+   *   YA_CONFIRMADO); compartidaCon, los números de los otros pedidos del grupo.
+   * @throws {Error} DATOS_INVALIDOS, NO_ENCONTRADO, PEDIDO_NO_PAGABLE,
+   *   OPERACION_YA_USADA (details.pedidos y details.sumaConEste),
+   *   REVISION_DE_PAGO_PENDIENTE (otro pedido del grupo en revisión, details.pedido)
+   *   o CONFLICTO_REINTENTABLE (dos deadlocks seguidos).
    */
-  async confirmarPagoTransferencia(pedidoId, { usuarioId, verificadoEnBanco }) {
+  async confirmarPagoTransferencia(
+    pedidoId,
+    { usuarioId, verificadoEnBanco, numeroOperacion, pagoCompartido }
+  ) {
     if (!Number.isInteger(usuarioId)) {
       throw new Error("confirmarPagoTransferencia: falta el usuario de la sesión");
     }
     if (verificadoEnBanco !== true) {
       throw new Error("DATOS_INVALIDOS");
     }
-
-    const resultado = await this.repositorio.transaccion(async (tx) => {
-      const pedido = await tx.bloquearPedido(pedidoId);
-      if (!pedido) {
-        throw new Error("NO_ENCONTRADO");
-      }
-      const { numero } = pedido;
-
-      if (pedido.medioPago !== "transferencia") {
-        throw new Error("PEDIDO_NO_PAGABLE");
-      }
-      // Antes que el resto: un doble clic no es un error y no escribe nada.
-      if (pedido.estadoPago === "aprobado") {
-        return { confirmado: false, numero, motivo: "YA_CONFIRMADO" };
-      }
-      const confirmable =
-        ESTADOS_PAGO_VENCIBLES.includes(pedido.estadoPago) && pedido.estadoPedido !== "cancelado";
-      if (!confirmable) {
-        throw new Error("PEDIDO_NO_PAGABLE");
-      }
-
-      const sinAviso = pedido.comprobanteInformadoEn ? "" : " Sin aviso previo de la clienta.";
-      await this.#aplicarAprobacion(tx, pedido, {
-        origen: "panel",
-        usuarioId,
-        detalle: `Transferencia confirmada a mano: se verificó el ingreso en el banco.${sinAviso}`,
+    if (pagoCompartido !== undefined && pagoCompartido !== true) {
+      throw Object.assign(new Error("DATOS_INVALIDOS"), {
+        details: { pagoCompartido: "Solo vale true" },
       });
+    }
+    const operacion = normalizarOperacion(numeroOperacion);
+    if (!operacion) {
+      throw Object.assign(new Error("DATOS_INVALIDOS"), {
+        details: { numeroOperacion: "Número de operación inválido" },
+      });
+    }
 
-      return { confirmado: true, numero };
+    /**
+     * @description Abre la transacción y confirma adentro.
+     * @returns {Promise<Object>} El resultado de la confirmación.
+     */
+    const confirmar = () =>
+      this.repositorio.transaccion((tx) =>
+        this.#confirmarEnTransaccion(tx, pedidoId, {
+          usuarioId,
+          operacion,
+          compartido: pagoCompartido === true,
+        })
+      );
+
+    try {
+      return await this.#conUnReintento(confirmar);
+    } catch (error) {
+      // El doble clic no es un error, pero se lanzó para deshacer la transacción
+      if (error instanceof SinCambios) return error.resultado;
+      throw error;
+    }
+  }
+
+  /**
+   * @description Corre un trabajo transaccional y, si la base lo eligió como víctima
+   * de un deadlock (ya deshecho entero), lo repite una sola vez.
+   * @param {() => Promise<*>} trabajo - Abre y corre la transacción.
+   * @returns {Promise<*>} Lo que devuelva el trabajo.
+   * @throws {Error} CONFLICTO_REINTENTABLE si el segundo intento también choca.
+   */
+  async #conUnReintento(trabajo) {
+    try {
+      return await trabajo();
+    } catch (error) {
+      if (!this.repositorio.esBloqueoMutuo(error)) throw error;
+    }
+    try {
+      return await trabajo();
+    } catch (error) {
+      if (this.repositorio.esBloqueoMutuo(error)) {
+        throw new Error("CONFLICTO_REINTENTABLE", { cause: error });
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * @description El cuerpo de confirmarPagoTransferencia, dentro de la transacción.
+   * @param {Object} tx - Repositorio transaccional.
+   * @param {number} pedidoId - Id del pedido.
+   * @param {{usuarioId: number, operacion: string, compartido: boolean}} datos -
+   *   Usuario, número normalizado y si vino pagoCompartido.
+   * @returns {Promise<{confirmado: true, numero: string, compartidaCon?: string[]}>} El
+   *   resultado de la confirmación.
+   */
+  async #confirmarEnTransaccion(tx, pedidoId, { usuarioId, operacion, compartido }) {
+    // 1. La operación, 2. los pedidos que ya la usan, 3. este pedido. Siempre así.
+    await tx.bloquearOperacionBanco(operacion);
+    const grupo = await tx.bloquearGrupoOperacion(operacion);
+    const pedido = await tx.bloquearPedido(pedidoId);
+    if (!pedido) {
+      throw new Error("NO_ENCONTRADO");
+    }
+    const { numero } = pedido;
+
+    if (pedido.medioPago !== "transferencia") {
+      throw new Error("PEDIDO_NO_PAGABLE");
+    }
+    // Antes que el resto: un doble clic no es un error y no escribe nada (se lanza
+    // para deshacer la fila de la operación, si se acaba de crear).
+    if (pedido.estadoPago === "aprobado") {
+      throw new SinCambios({ confirmado: false, numero, motivo: "YA_CONFIRMADO" });
+    }
+    const confirmable =
+      ESTADOS_PAGO_VENCIBLES.includes(pedido.estadoPago) && pedido.estadoPedido !== "cancelado";
+    if (!confirmable) {
+      throw new Error("PEDIDO_NO_PAGABLE");
+    }
+
+    const otros = grupo.filter((p) => p.id !== pedido.id);
+    if (otros.length > 0) {
+      const enRevision = otros.find((p) => p.revisionPagoDesde);
+      if (enRevision) {
+        throw Object.assign(new Error("REVISION_DE_PAGO_PENDIENTE"), {
+          details: { pedido: enRevision.numero },
+        });
+      }
+      if (!compartido) {
+        throw Object.assign(new Error("OPERACION_YA_USADA"), {
+          details: detalleDelGrupo(otros, pedido),
+        });
+      }
+    }
+
+    await tx.guardarOperacionBanco(pedido.id, operacion);
+
+    const sinAviso = pedido.comprobanteInformadoEn ? "" : " Sin aviso previo de la clienta.";
+    const conQuien =
+      otros.length > 0 ? ` Compartida con ${otros.map((p) => p.numero).join(", ")}.` : "";
+    await this.#aplicarAprobacion(tx, pedido, {
+      origen: "panel",
+      usuarioId,
+      detalle: `Transferencia confirmada a mano: se verificó el ingreso en el banco (operación ${operacion}).${conQuien}${sinAviso}`,
     });
 
-    return resultado;
+    for (const otro of otros) {
+      await tx.registrarEvento({
+        pedidoId: otro.id,
+        campo: "pago",
+        estadoAnterior: otro.estadoPago,
+        estadoNuevo: otro.estadoPago,
+        origen: "panel",
+        usuarioId,
+        detalle: `Transferencia compartida con ${numero} (operación ${operacion}).`,
+      });
+    }
+
+    return otros.length > 0
+      ? { confirmado: true, numero, compartidaCon: otros.map((p) => p.numero) }
+      : { confirmado: true, numero };
   }
 
   /**

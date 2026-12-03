@@ -13,6 +13,7 @@ const {
 const PedidoAdminController = require("../controllers/PedidoAdminController");
 const { proteger } = require("../middlewares/proteger");
 const { manejarErroresValidacion } = require("../middlewares/validacion");
+const { normalizarOperacion } = require("../utils/operacionBanco");
 const { PERMISOS } = require("../config/permisos");
 const { TRANSICIONES_PAGO, TRANSICIONES_PREPARACION } = require("../services/transicionesPedido");
 
@@ -122,6 +123,24 @@ const validarConfirmacionPago = [
   body("verificadoEnBanco")
     .custom((valor) => valor === true)
     .withMessage("Hay que confirmar que se verificó el ingreso en el banco"),
+  // El número de operación del banco: texto, con un tope antes de cualquier
+  // procesamiento, y que se pueda normalizar (utils/operacionBanco.js). La ruta lo
+  // pasa tal cual: el servicio lo normaliza de nuevo antes de usarlo.
+  body("numeroOperacion")
+    .isString()
+    .withMessage("Falta el número de operación del banco")
+    .bail()
+    .isLength({ max: 60 })
+    .withMessage("El número de operación lleva de 4 a 40 letras o números")
+    .bail()
+    .custom((valor) => normalizarOperacion(valor) !== null)
+    .withMessage("El número de operación lleva de 4 a 40 letras o números"),
+  // Opcional. Si viene, solo el booleano true: la dueña ya vio los otros pedidos del
+  // número (el 409 OPERACION_YA_USADA) y afirma que la transferencia cubre este.
+  body("pagoCompartido")
+    .optional()
+    .custom((valor) => valor === true)
+    .withMessage("pagoCompartido solo vale true"),
   manejarErroresValidacion,
 ];
 /**
@@ -465,7 +484,13 @@ router.post(
  *       sin cancelar, aunque la reserva haya vencido. Tiene los mismos efectos que
  *       una aprobación de Mercado Pago: el pedido deja de vencer, queda en el
  *       historial con el usuario y se encola el mail de pago confirmado.
- *       Confirmar dos veces no es un error.
+ *       Confirmar dos veces no es un error. Exige el número de operación del
+ *       banco, que se normaliza (sin espacios, guiones ni puntos, en mayúsculas y
+ *       sin ceros a la izquierda). Si otros pedidos ya usan ese número (una
+ *       transferencia que paga varios pedidos), el primer intento responde 409
+ *       OPERACION_YA_USADA con esos pedidos y la suma; solo un segundo intento con
+ *       pagoCompartido en true lo confirma, y queda un evento en cada pedido del
+ *       grupo.
  *     security:
  *       - cookieAuth: []
  *     parameters:
@@ -492,11 +517,44 @@ router.post(
  *       404:
  *         $ref: '#/components/responses/NoEncontrado'
  *       409:
- *         description: PEDIDO_NO_PAGABLE (no es por transferencia, o está cancelado o devuelto).
+ *         description: >
+ *           PEDIDO_NO_PAGABLE (no es por transferencia, o está cancelado o
+ *           devuelto); OPERACION_YA_USADA (otros pedidos ya usan ese número y no vino
+ *           pagoCompartido: details.pedidos con id, número, total y estados de cada
+ *           uno, y details.sumaConEste, sin contar los devueltos; esquema
+ *           ErrorOperacionYaUsada); REVISION_DE_PAGO_PENDIENTE (otro pedido del grupo
+ *           tiene una revisión de pago sin resolver; details.pedido); o
+ *           CONFLICTO_REINTENTABLE (dos confirmaciones chocaron en la base: volver a
+ *           intentar).
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/Error'
+ *               oneOf:
+ *                 - $ref: '#/components/schemas/ErrorOperacionYaUsada'
+ *                 - $ref: '#/components/schemas/Error'
+ *             examples:
+ *               noPagable:
+ *                 value:
+ *                   error: PEDIDO_NO_PAGABLE
+ *               operacionUsada:
+ *                 value:
+ *                   error: OPERACION_YA_USADA
+ *                   details:
+ *                     pedidos:
+ *                       - id: 41
+ *                         numero: VEL-4K7Q2X
+ *                         total: "18500.00"
+ *                         estadoPago: aprobado
+ *                         estadoPedido: nuevo
+ *                     sumaConEste: "31200.00"
+ *               revisionPendiente:
+ *                 value:
+ *                   error: REVISION_DE_PAGO_PENDIENTE
+ *                   details:
+ *                     pedido: VEL-4K7Q2X
+ *               reintentar:
+ *                 value:
+ *                   error: CONFLICTO_REINTENTABLE
  */
 router.post(
   "/admin/pedidos/:id/pago-confirmado",

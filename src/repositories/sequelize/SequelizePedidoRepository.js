@@ -33,6 +33,9 @@ const esClaveVentaRepetida = (error) =>
   error?.parent?.errno === 1062 &&
   String(error.parent.sqlMessage ?? error.parent.message ?? "").includes(INDICE_CLAVE_VENTA);
 
+/** ER_LOCK_DEADLOCK: InnoDB eligió esta transacción como víctima y la deshizo entera. */
+const ERRNO_BLOQUEO_MUTUO = 1213;
+
 /**
  * @description Repositorio atado a una transacción de Sequelize. Todas sus
  * operaciones corren dentro de ella.
@@ -294,6 +297,63 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
   }
 
   /**
+   * @description Crea o bloquea la fila de un número de operación del banco, en una
+   * sola sentencia. Si no existe, la inserta; si existe, el ON DUPLICATE KEY UPDATE
+   * la bloquea. En los dos casos la transacción queda con un lock exclusivo sobre una
+   * fila real, y cualquier otra confirmación con el mismo número espera acá.
+   *
+   * No se usa SELECT ... FOR UPDATE para esto: sobre una fila que no existe, InnoDB
+   * bloquea un hueco del índice, que dos transacciones pueden tomar a la vez.
+   *
+   * Es el **primer** lock de la confirmación (ver "Orden de bloqueos" en
+   * docs/maquina-estados.md): operación, después pedidos.
+   * @param {string} operacion - Número normalizado.
+   * @returns {Promise<void>}
+   */
+  async bloquearOperacionBanco(operacion) {
+    await this.models.sequelize.query(
+      `INSERT INTO operaciones_banco (operacion) VALUES (?)
+         ON DUPLICATE KEY UPDATE operacion = operacion`,
+      { replacements: [operacion], transaction: this.t }
+    );
+  }
+
+  /**
+   * @description Lee con bloqueo los pedidos que ya usan un número de operación, en
+   * orden de id. Es una lectura actual (no la foto de la transacción): ve también un
+   * pedido que se sumó al grupo hace un instante. Va por el índice del número, que
+   * está ordenado por id dentro de cada número, así que bloquea en orden ascendente.
+   * @param {string} operacion - Número normalizado.
+   * @returns {Promise<Array<{id: number, numero: string, total: string,
+   *   estadoPago: string, estadoPedido: string, revisionPagoDesde: Date|null}>>} Los
+   *   pedidos del grupo, bloqueados.
+   */
+  async bloquearGrupoOperacion(operacion) {
+    const pedidos = await this.models.Pedido.findAll({
+      attributes: ["id", "numero", "total", "estadoPago", "estadoPedido", "revisionPagoDesde"],
+      where: { operacionBanco: operacion },
+      order: [["id", "ASC"]],
+      transaction: this.t,
+      lock: this.t.LOCK.UPDATE,
+    });
+    return pedidos.map((p) => p.toJSON());
+  }
+
+  /**
+   * @description Guarda el número de operación del banco de un pedido. La fila de
+   * operaciones_banco ya existe (bloquearOperacionBanco): la clave foránea lo exige.
+   * @param {number} pedidoId - Id del pedido.
+   * @param {string} operacion - Número normalizado.
+   * @returns {Promise<void>}
+   */
+  async guardarOperacionBanco(pedidoId, operacion) {
+    await this.models.Pedido.update(
+      { operacionBanco: operacion },
+      { where: { id: pedidoId }, transaction: this.t }
+    );
+  }
+
+  /**
    * @description Guarda la marca de revisión de pago. Como guardarSeguimiento,
    * arma el objeto acá: no puede tocar otra columna.
    * @param {number} pedidoId - Id del pedido.
@@ -363,6 +423,16 @@ class SequelizePedidoRepository extends PedidoRepository {
     return this.models.sequelize.transaction((t) =>
       trabajo(new SequelizePedidoTransaccion(this.models, t))
     );
+  }
+
+  /**
+   * @description Indica si un error es un deadlock (ER_LOCK_DEADLOCK). InnoDB ya
+   * deshizo la transacción entera: repetirla desde el principio es seguro.
+   * @param {Error} error - Error de una transacción.
+   * @returns {boolean} true si es un deadlock.
+   */
+  esBloqueoMutuo(error) {
+    return error?.parent?.errno === ERRNO_BLOQUEO_MUTUO;
   }
 
   /**
