@@ -289,9 +289,15 @@ sin repetir) y `sumaVista` (la `sumaConEste` del 409). Son obligatorios con
 `pagoCompartido` y prohibidos sin él (400). Con las filas ya bloqueadas, la API
 compara el conjunto de id (sin importar el orden) y la suma en centavos contra el
 grupo actual. Si algo difiere, 409 `GRUPO_CAMBIO` con el grupo actual, sin escribir
-nada. Los id detectan otro grupo con la misma suma; la suma detecta el mismo grupo
-con un pedido que cambió de estado. Un grupo vacío con `pagoCompartido` también es
-`GRUPO_CAMBIO`, sin una rama aparte: el conjunto visto nunca está vacío.
+nada. Los id detectan otro grupo con la misma suma, y también un pedido devuelto
+que se sumó (no cambia la suma); la suma detecta el mismo grupo con un pedido cuyo
+pago cambió de estado. Un grupo vacío con `pagoCompartido` también es
+`GRUPO_CAMBIO`, sin una rama aparte: el conjunto visto nunca está vacío; para el
+panel, `pedidos: []` quiere decir que el número quedó libre.
+
+La huella cuida la plata (qué pedidos y cuánto suman), no el `estadoPedido`: si un
+pedido del grupo cambia solo de estado del pedido (por ejemplo, pasa a cancelado con
+el pago aprobado), no hay `GRUPO_CAMBIO`.
 
 Un doble clic sigue siendo `YA_CONFIRMADO`, aunque traiga otro número. Todo lo que no
 confirma, también el doble clic, termina en un error **dentro** de la transacción,

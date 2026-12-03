@@ -1034,6 +1034,19 @@ describe("confirmarPagoTransferencia", () => {
         expect(error.details.sumaConEste).toBe("31200.50");
       });
 
+      test("se sumó un pedido devuelto (la suma no cambió, los id sí): GRUPO_CAMBIO", async () => {
+        const repo = conGrupo(yaConfirmado(), yaConfirmadoC({ estadoPago: "devuelto" }));
+
+        // Vio solo B: 18500 + 12700.50. C devuelto no suma, así que la suma es igual.
+        const error = await confirmar(repo, compartir).catch((e) => e);
+
+        expect(error.message).toBe("GRUPO_CAMBIO");
+        expect(error.details.pedidos.map((p) => p.id)).toEqual([2, 3]);
+        expect(error.details.sumaConEste).toBe("31200.50");
+        expect(repo.estado.pedidos[0].operacionBanco).toBeUndefined();
+        expect(repo.estado.eventos).toHaveLength(0);
+      });
+
       test.each([
         ["sin huella", {}],
         ["sin pedidosVistos", { sumaVista: "31200.50" }],
@@ -1043,14 +1056,17 @@ describe("confirmarPagoTransferencia", () => {
         ["un id de 2^53", { pedidosVistos: [2 ** 53], sumaVista: "31200.50" }],
         ["un id repetido", { pedidosVistos: [2, 2], sumaVista: "31200.50" }],
         ["la suma como número", { pedidosVistos: [2], sumaVista: 31200.5 }],
-      ])("con pagoCompartido y %s: DATOS_INVALIDOS sin abrir la transacción", async (_c, huella) => {
-        const repo = conGrupo(yaConfirmado());
+      ])(
+        "con pagoCompartido y %s: DATOS_INVALIDOS sin abrir la transacción",
+        async (_c, huella) => {
+          const repo = conGrupo(yaConfirmado());
 
-        const error = await confirmar(repo, { pagoCompartido: true, ...huella }).catch((e) => e);
+          const error = await confirmar(repo, { pagoCompartido: true, ...huella }).catch((e) => e);
 
-        expect(error.message).toBe("DATOS_INVALIDOS");
-        expect(repo.transaccion).not.toHaveBeenCalled();
-      });
+          expect(error.message).toBe("DATOS_INVALIDOS");
+          expect(repo.transaccion).not.toHaveBeenCalled();
+        }
+      );
 
       test("la huella sin pagoCompartido: DATOS_INVALIDOS sin abrir la transacción", async () => {
         const repo = conGrupo(yaConfirmado());

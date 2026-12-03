@@ -174,7 +174,7 @@
       },
       "ErrorOperacionYaUsada": {
         "type": "object",
-        "description": "409 de pago-confirmado con el grupo de pedidos que usa el número de operación. OPERACION_YA_USADA: primer intento; para confirmar igual, se reenvía con pagoCompartido: true, pedidosVistos y sumaVista. GRUPO_CAMBIO: el grupo ya no es el que vio la dueña (se sumó o se fue un pedido, o cambió la suma); details trae el grupo actual, que hay que volver a revisar.",
+        "description": "409 de pago-confirmado con el grupo de pedidos que usa el número de operación. OPERACION_YA_USADA: primer intento; para confirmar igual, se reenvía con pagoCompartido: true, pedidosVistos y sumaVista. GRUPO_CAMBIO: el grupo ya no es el que vio la dueña (se sumó o se fue un pedido, o cambió la suma); details trae el grupo actual, que hay que volver a revisar. Con GRUPO_CAMBIO, details.pedidos puede venir vacío: el número quedó libre y se confirma de nuevo sin pagoCompartido.",
         "properties": {
           "error": {
             "type": "string",
