@@ -234,9 +234,9 @@ module.exports = {
       ErrorOperacionYaUsada: {
         type: "object",
         description:
-          "409 OPERACION_YA_USADA de pago-confirmado: otros pedidos ya usan el número de operación. Para confirmar igual, se reenvía con pagoCompartido: true.",
+          "409 de pago-confirmado con el grupo de pedidos que usa el número de operación. OPERACION_YA_USADA: primer intento; para confirmar igual, se reenvía con pagoCompartido: true, pedidosVistos y sumaVista. GRUPO_CAMBIO: el grupo ya no es el que vio la dueña (se sumó o se fue un pedido, o cambió la suma); details trae el grupo actual, que hay que volver a revisar.",
         properties: {
-          error: { type: "string", enum: ["OPERACION_YA_USADA"] },
+          error: { type: "string", enum: ["OPERACION_YA_USADA", "GRUPO_CAMBIO"] },
           details: {
             type: "object",
             properties: {
@@ -1346,7 +1346,24 @@ module.exports = {
             type: "boolean",
             enum: [true],
             description:
-              "Solo en el segundo intento, después de un 409 OPERACION_YA_USADA: la dueña vio los otros pedidos que usan el número y afirma que la transferencia cubre también este. Solo vale el booleano true.",
+              "Solo en el segundo intento, después de un 409 OPERACION_YA_USADA: la dueña vio los otros pedidos que usan el número y afirma que la transferencia cubre también este. Solo vale el booleano true. Va con pedidosVistos y sumaVista.",
+          },
+          pedidosVistos: {
+            type: "array",
+            minItems: 1,
+            maxItems: 50,
+            uniqueItems: true,
+            items: { type: "integer", minimum: 1 },
+            description:
+              "Obligatorio con pagoCompartido y prohibido sin él: los id de details.pedidos del 409 que vio la dueña. Si el grupo actual no es ese conjunto, 409 GRUPO_CAMBIO.",
+            example: [41],
+          },
+          sumaVista: {
+            type: "string",
+            pattern: "^\\d{1,10}\\.\\d{2}$",
+            description:
+              "Obligatorio con pagoCompartido y prohibido sin él: la details.sumaConEste del 409 que vio la dueña, tal como vino. Si la suma actual es otra, 409 GRUPO_CAMBIO.",
+            example: "31200.00",
           },
         },
       },

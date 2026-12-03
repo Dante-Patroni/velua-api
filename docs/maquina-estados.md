@@ -282,6 +282,17 @@ transferencia que paga varios pedidos), pero nunca en el primer intento:
   **cada** pedido del grupo ("Transferencia compartida con VEL-X (operación N)"), con
   el usuario. Cada uso nuevo (tercer pedido, cuarto…) vuelve a pasar por el 409.
 
+**Huella del grupo (03/12, TOCTOU, mentor).** Entre el 409 y la segunda
+confirmación pueden pasar minutos. Por eso el segundo intento lleva lo que vio la
+dueña: `pedidosVistos` (los id de `details.pedidos`, de 1 a 50, enteros positivos
+sin repetir) y `sumaVista` (la `sumaConEste` del 409). Son obligatorios con
+`pagoCompartido` y prohibidos sin él (400). Con las filas ya bloqueadas, la API
+compara el conjunto de id (sin importar el orden) y la suma en centavos contra el
+grupo actual. Si algo difiere, 409 `GRUPO_CAMBIO` con el grupo actual, sin escribir
+nada. Los id detectan otro grupo con la misma suma; la suma detecta el mismo grupo
+con un pedido que cambió de estado. Un grupo vacío con `pagoCompartido` también es
+`GRUPO_CAMBIO`, sin una rama aparte: el conjunto visto nunca está vacío.
+
 Un doble clic sigue siendo `YA_CONFIRMADO`, aunque traiga otro número. Todo lo que no
 confirma, también el doble clic, termina en un error **dentro** de la transacción,
 para que se deshaga la fila de `operaciones_banco` que se acaba de crear. Solo la
@@ -376,6 +387,7 @@ Los cambios de pago (webhook y vencimiento) están en `registrarResultadoPago` y
 | `PEDIDO_VENCIDO`        | 409  |
 | `OPERACION_YA_USADA`    | 409  |
 | `CONFLICTO_REINTENTABLE` | 409 |
+| `GRUPO_CAMBIO`          | 409  |
 
 ---
 

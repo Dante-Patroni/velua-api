@@ -76,10 +76,12 @@ describe("POST /admin/pedidos/:id/pago-confirmado", () => {
       verificadoEnBanco: true,
       numeroOperacion: "0012-3456 789",
       pagoCompartido: undefined,
+      pedidosVistos: undefined,
+      sumaVista: undefined,
     });
   });
 
-  test("pagoCompartido true llega al servicio", async () => {
+  test("pagoCompartido con su huella llega al servicio", async () => {
     confirmarPagoTransferencia.mockResolvedValue({
       confirmado: true,
       numero: "VEL-AAAAAA",
@@ -90,13 +92,89 @@ describe("POST /admin/pedidos/:id/pago-confirmado", () => {
       verificadoEnBanco: true,
       numeroOperacion: "123456",
       pagoCompartido: true,
+      pedidosVistos: [41],
+      sumaVista: "31200.00",
     });
 
     expect(respuesta.status).toBe(200);
     expect(confirmarPagoTransferencia).toHaveBeenCalledWith(
       7,
-      expect.objectContaining({ pagoCompartido: true })
+      expect.objectContaining({ pagoCompartido: true, pedidosVistos: [41], sumaVista: "31200.00" })
     );
+  });
+
+  const HUELLA = { pedidosVistos: [41], sumaVista: "31200.00" };
+
+  test.each([
+    ["sin huella", {}],
+    ["sin pedidosVistos", { sumaVista: "31200.00" }],
+    ["sin sumaVista", { pedidosVistos: [41] }],
+    ["pedidosVistos vacío", { ...HUELLA, pedidosVistos: [] }],
+    ["pedidosVistos que no es lista", { ...HUELLA, pedidosVistos: 41 }],
+    ["un id como texto", { ...HUELLA, pedidosVistos: ["41"] }],
+    ["un id 0", { ...HUELLA, pedidosVistos: [0] }],
+    ["un id negativo", { ...HUELLA, pedidosVistos: [-1] }],
+    ["un id decimal", { ...HUELLA, pedidosVistos: [4.5] }],
+    ["un id de 2^53", { ...HUELLA, pedidosVistos: [2 ** 53] }],
+    ["ids repetidos", { ...HUELLA, pedidosVistos: [41, 41] }],
+    ["51 ids", { ...HUELLA, pedidosVistos: Array.from({ length: 51 }, (_, i) => i + 1) }],
+    ["la suma como número", { ...HUELLA, sumaVista: 31200 }],
+    ["la suma sin decimales", { ...HUELLA, sumaVista: "31200" }],
+    ["la suma con separador de miles", { ...HUELLA, sumaVista: "31.200,00" }],
+    ["la suma negativa", { ...HUELLA, sumaVista: "-31200.00" }],
+  ])("con pagoCompartido y %s responde 400 y no confirma", async (_caso, huella) => {
+    const respuesta = await confirmar({
+      verificadoEnBanco: true,
+      numeroOperacion: "123456",
+      pagoCompartido: true,
+      ...huella,
+    });
+
+    expect(respuesta.status).toBe(400);
+    expect(confirmarPagoTransferencia).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["pedidosVistos", { pedidosVistos: [41] }],
+    ["sumaVista", { sumaVista: "31200.00" }],
+    ["la huella completa", HUELLA],
+  ])("%s sin pagoCompartido responde 400 y no confirma", async (_caso, huella) => {
+    const respuesta = await confirmar({
+      verificadoEnBanco: true,
+      numeroOperacion: "123456",
+      ...huella,
+    });
+
+    expect(respuesta.status).toBe(400);
+    expect(confirmarPagoTransferencia).not.toHaveBeenCalled();
+  });
+
+  test("GRUPO_CAMBIO responde 409 con el grupo actual", async () => {
+    const details = {
+      pedidos: [
+        {
+          id: 41,
+          numero: "VEL-BBBBBB",
+          total: "18500.00",
+          estadoPago: "aprobado",
+          estadoPedido: "nuevo",
+        },
+      ],
+      sumaConEste: "31200.00",
+    };
+    confirmarPagoTransferencia.mockRejectedValue(
+      Object.assign(new Error("GRUPO_CAMBIO"), { details })
+    );
+
+    const respuesta = await confirmar({
+      verificadoEnBanco: true,
+      numeroOperacion: "123456",
+      pagoCompartido: true,
+      ...HUELLA,
+    });
+
+    expect(respuesta.status).toBe(409);
+    expect(await respuesta.json()).toEqual({ error: "GRUPO_CAMBIO", details });
   });
 
   test.each([false, "true", 1, null, {}])(

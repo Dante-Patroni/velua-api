@@ -141,6 +141,28 @@ const validarConfirmacionPago = [
     .optional()
     .custom((valor) => valor === true)
     .withMessage("pagoCompartido solo vale true"),
+  // La huella del 409 (TOCTOU, mentor 03/12): con pagoCompartido son obligatorios, sin
+  // él están prohibidos. Primero el tipo, después el valor: un id "5" (texto) no pasa.
+  body("pedidosVistos")
+    .custom((valor, { req }) => {
+      if (req.body.pagoCompartido !== true) return valor === undefined;
+      return (
+        Array.isArray(valor) &&
+        valor.length >= 1 &&
+        valor.length <= 50 &&
+        valor.every((v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0) &&
+        new Set(valor).size === valor.length
+      );
+    })
+    .withMessage(
+      "pedidosVistos: de 1 a 50 ids enteros positivos, sin repetir, solo con pagoCompartido"
+    ),
+  body("sumaVista")
+    .custom((valor, { req }) => {
+      if (req.body.pagoCompartido !== true) return valor === undefined;
+      return typeof valor === "string" && /^\d{1,10}\.\d{2}$/.test(valor);
+    })
+    .withMessage("sumaVista: importe con dos decimales, solo con pagoCompartido"),
   manejarErroresValidacion,
 ];
 /**
@@ -490,7 +512,9 @@ router.post(
  *       transferencia que paga varios pedidos), el primer intento responde 409
  *       OPERACION_YA_USADA con esos pedidos y la suma; solo un segundo intento con
  *       pagoCompartido en true lo confirma, y queda un evento en cada pedido del
- *       grupo.
+ *       grupo. El segundo intento lleva la huella de lo que vio la dueña
+ *       (pedidosVistos y sumaVista): si el grupo cambió entre el 409 y la
+ *       confirmación, responde 409 GRUPO_CAMBIO con el grupo actual y no confirma.
  *     security:
  *       - cookieAuth: []
  *     parameters:
@@ -523,7 +547,9 @@ router.post(
  *           pagoCompartido: details.pedidos con id, número, total y estados de cada
  *           uno, y details.sumaConEste, sin contar los devueltos; esquema
  *           ErrorOperacionYaUsada); REVISION_DE_PAGO_PENDIENTE (otro pedido del grupo
- *           tiene una revisión de pago sin resolver; details.pedido); o
+ *           tiene una revisión de pago sin resolver; details.pedido); GRUPO_CAMBIO
+ *           (con pagoCompartido, el grupo ya no es el de pedidosVistos y sumaVista:
+ *           los mismos details que OPERACION_YA_USADA, con el grupo actual); o
  *           CONFLICTO_REINTENTABLE (dos confirmaciones chocaron en la base: volver a
  *           intentar).
  *         content:
@@ -552,6 +578,22 @@ router.post(
  *                   error: REVISION_DE_PAGO_PENDIENTE
  *                   details:
  *                     pedido: VEL-4K7Q2X
+ *               grupoCambio:
+ *                 value:
+ *                   error: GRUPO_CAMBIO
+ *                   details:
+ *                     pedidos:
+ *                       - id: 41
+ *                         numero: VEL-4K7Q2X
+ *                         total: "18500.00"
+ *                         estadoPago: aprobado
+ *                         estadoPedido: nuevo
+ *                       - id: 44
+ *                         numero: VEL-9PQ3RT
+ *                         total: "5000.00"
+ *                         estadoPago: aprobado
+ *                         estadoPedido: nuevo
+ *                     sumaConEste: "36200.00"
  *               reintentar:
  *                 value:
  *                   error: CONFLICTO_REINTENTABLE

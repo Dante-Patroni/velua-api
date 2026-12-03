@@ -141,6 +141,54 @@ class SinCambios extends Error {
   }
 }
 
+/** Tope de pedidos en la huella de un pago compartido (los grupos reales son de 2 o 3). */
+const MAX_PEDIDOS_VISTOS = 50;
+
+/** Formato de un importe tal como lo devuelve la API (aImporte): sin miles ni signo. */
+const FORMATO_IMPORTE = /^\d{1,10}\.\d{2}$/;
+
+/**
+ * @description Valida la huella de un pago compartido: lo que vio la dueña en el
+ * 409 (los id de los otros pedidos y la suma). Primero el tipo, después el valor:
+ * un id tiene que ser un número entero seguro y positivo, no un texto que lo
+ * parezca.
+ * @param {*} pedidosVistos - Ids de los pedidos que vio.
+ * @param {*} sumaVista - Suma que vio.
+ * @returns {Object|null} details por campo si algo no vale; null si la huella es válida.
+ */
+const erroresDeHuella = (pedidosVistos, sumaVista) => {
+  const details = {};
+  const idsValidos =
+    Array.isArray(pedidosVistos) &&
+    pedidosVistos.length >= 1 &&
+    pedidosVistos.length <= MAX_PEDIDOS_VISTOS &&
+    pedidosVistos.every((v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0) &&
+    new Set(pedidosVistos).size === pedidosVistos.length;
+  if (!idsValidos) {
+    details.pedidosVistos = `De 1 a ${MAX_PEDIDOS_VISTOS} ids enteros positivos, sin repetir`;
+  }
+  if (typeof sumaVista !== "string" || !FORMATO_IMPORTE.test(sumaVista)) {
+    details.sumaVista = "Importe con dos decimales, como sumaConEste";
+  }
+  return Object.keys(details).length > 0 ? details : null;
+};
+
+/**
+ * @description Si lo que vio la dueña coincide con el grupo bloqueado: el mismo
+ * conjunto de pedidos (sin importar el orden) y la misma suma, comparada en
+ * centavos. Un grupo vacío nunca coincide (la huella tiene al menos un id).
+ * @param {{pedidosVistos: number[], sumaVista: string}} huella - Lo que vio.
+ * @param {Array<Object>} otros - El grupo actual, sin el pedido que se confirma.
+ * @param {string} sumaConEste - La suma actual (detalleDelGrupo).
+ * @returns {boolean} true si nada cambió.
+ */
+const coincideHuella = ({ pedidosVistos, sumaVista }, otros, sumaConEste) => {
+  const actuales = new Set(otros.map((p) => p.id));
+  const mismosPedidos =
+    actuales.size === pedidosVistos.length && pedidosVistos.every((id) => actuales.has(id));
+  return mismosPedidos && aCentavos(sumaVista) === aCentavos(sumaConEste);
+};
+
 /** Estados del pago de otro pedido del grupo cuyo total no suma: la plata volvió. */
 const PAGOS_QUE_NO_SUMAN = Object.freeze(["devuelto"]);
 
@@ -566,17 +614,23 @@ class PedidoEstadoService {
    * @param {boolean} [confirmacion.pagoCompartido] - true solo en el segundo intento,
    *   después de ver los otros pedidos: la dueña afirma que la transferencia cubre
    *   también este pedido. No se guarda: vale para esta confirmación.
+   * @param {number[]} [confirmacion.pedidosVistos] - Con pagoCompartido, obligatorio:
+   *   los id de los pedidos que vio la dueña en el 409.
+   * @param {string} [confirmacion.sumaVista] - Con pagoCompartido, obligatorio: la
+   *   sumaConEste que vio.
    * @returns {Promise<{confirmado: boolean, numero: string, motivo?: string,
    *   compartidaCon?: string[]}>} confirmado en false si ya estaba aprobado (motivo
    *   YA_CONFIRMADO); compartidaCon, los números de los otros pedidos del grupo.
    * @throws {Error} DATOS_INVALIDOS, NO_ENCONTRADO, PEDIDO_NO_PAGABLE,
    *   OPERACION_YA_USADA (details.pedidos y details.sumaConEste),
-   *   REVISION_DE_PAGO_PENDIENTE (otro pedido del grupo en revisión, details.pedido)
-   *   o CONFLICTO_REINTENTABLE (dos deadlocks seguidos).
+   *   REVISION_DE_PAGO_PENDIENTE (otro pedido del grupo en revisión, details.pedido),
+   *   GRUPO_CAMBIO (el grupo no es el que vio la dueña; los mismos details que
+   *   OPERACION_YA_USADA, con el grupo actual) o CONFLICTO_REINTENTABLE (dos deadlocks
+   *   seguidos).
    */
   async confirmarPagoTransferencia(
     pedidoId,
-    { usuarioId, verificadoEnBanco, numeroOperacion, pagoCompartido }
+    { usuarioId, verificadoEnBanco, numeroOperacion, pagoCompartido, pedidosVistos, sumaVista }
   ) {
     if (!Number.isInteger(usuarioId)) {
       throw new Error("confirmarPagoTransferencia: falta el usuario de la sesión");
@@ -587,6 +641,15 @@ class PedidoEstadoService {
     if (pagoCompartido !== undefined && pagoCompartido !== true) {
       throw Object.assign(new Error("DATOS_INVALIDOS"), {
         details: { pagoCompartido: "Solo vale true" },
+      });
+    }
+    // La huella va con pagoCompartido y solo con él.
+    if (pagoCompartido === true) {
+      const details = erroresDeHuella(pedidosVistos, sumaVista);
+      if (details) throw Object.assign(new Error("DATOS_INVALIDOS"), { details });
+    } else if (pedidosVistos !== undefined || sumaVista !== undefined) {
+      throw Object.assign(new Error("DATOS_INVALIDOS"), {
+        details: { pagoCompartido: "pedidosVistos y sumaVista van solo con pagoCompartido" },
       });
     }
     const operacion = normalizarOperacion(numeroOperacion);
@@ -605,7 +668,7 @@ class PedidoEstadoService {
         this.#confirmarEnTransaccion(tx, pedidoId, {
           usuarioId,
           operacion,
-          compartido: pagoCompartido === true,
+          huella: pagoCompartido === true ? { pedidosVistos, sumaVista } : null,
         })
       );
 
@@ -645,12 +708,13 @@ class PedidoEstadoService {
    * @description El cuerpo de confirmarPagoTransferencia, dentro de la transacción.
    * @param {Object} tx - Repositorio transaccional.
    * @param {number} pedidoId - Id del pedido.
-   * @param {{usuarioId: number, operacion: string, compartido: boolean}} datos -
-   *   Usuario, número normalizado y si vino pagoCompartido.
+   * @param {{usuarioId: number, operacion: string,
+   *   huella: {pedidosVistos: number[], sumaVista: string}|null}} datos - Usuario,
+   *   número normalizado y, si vino pagoCompartido, lo que vio la dueña.
    * @returns {Promise<{confirmado: true, numero: string, compartidaCon?: string[]}>} El
    *   resultado de la confirmación.
    */
-  async #confirmarEnTransaccion(tx, pedidoId, { usuarioId, operacion, compartido }) {
+  async #confirmarEnTransaccion(tx, pedidoId, { usuarioId, operacion, huella }) {
     // 1. La operación, 2. los pedidos que ya la usan, 3. este pedido. Siempre así.
     await tx.bloquearOperacionBanco(operacion);
     const grupo = await tx.bloquearGrupoOperacion(operacion);
@@ -682,10 +746,20 @@ class PedidoEstadoService {
           details: { pedido: enRevision.numero },
         });
       }
-      if (!compartido) {
+      if (!huella) {
         throw Object.assign(new Error("OPERACION_YA_USADA"), {
           details: detalleDelGrupo(otros, pedido),
         });
+      }
+    }
+
+    // Huella contra el TOCTOU (mentor, 03/12): la dueña aprueba lo que vio, no el grupo
+    // de ahora. Se compara con las filas ya bloqueadas, siempre que venga
+    // pagoCompartido: un grupo vacío tampoco coincide (sin rama aparte).
+    if (huella) {
+      const detalle = detalleDelGrupo(otros, pedido);
+      if (!coincideHuella(huella, otros, detalle.sumaConEste)) {
+        throw Object.assign(new Error("GRUPO_CAMBIO"), { details: detalle });
       }
     }
 
