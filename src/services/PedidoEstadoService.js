@@ -150,13 +150,15 @@ const PAGOS_QUE_NO_SUMAN = Object.freeze(["devuelto"]);
  * Los pedidos devueltos aparecen, pero no suman.
  * @param {Array<Object>} otros - Pedidos que ya usan el número.
  * @param {Object} pedido - El que se está confirmando.
- * @returns {{pedidos: Array<Object>, sumaConEste: string}} details del 409.
+ * @returns {{pedidos: Array<Object>, sumaConEste: string}} details del 409. Cada pedido
+ *   lleva su id para que el panel enlace a su detalle (solo admin ve este 409).
  */
 const detalleDelGrupo = (otros, pedido) => {
   const suman = otros.filter((p) => !PAGOS_QUE_NO_SUMAN.includes(p.estadoPago));
   const centavos = suman.reduce((acc, p) => acc + aCentavos(String(p.total)), 0);
   return {
     pedidos: otros.map((p) => ({
+      id: p.id,
       numero: p.numero,
       total: aImporte(aCentavos(String(p.total))),
       estadoPago: p.estadoPago,

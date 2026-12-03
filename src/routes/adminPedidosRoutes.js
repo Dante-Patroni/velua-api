@@ -520,15 +520,18 @@ router.post(
  *         description: >
  *           PEDIDO_NO_PAGABLE (no es por transferencia, o está cancelado o
  *           devuelto); OPERACION_YA_USADA (otros pedidos ya usan ese número y no vino
- *           pagoCompartido: details.pedidos con número, total y estados de cada uno,
- *           y details.sumaConEste, sin contar los devueltos); REVISION_DE_PAGO_PENDIENTE
- *           (otro pedido del grupo tiene una revisión de pago sin resolver;
- *           details.pedido); o CONFLICTO_REINTENTABLE (dos confirmaciones chocaron en
- *           la base: volver a intentar).
+ *           pagoCompartido: details.pedidos con id, número, total y estados de cada
+ *           uno, y details.sumaConEste, sin contar los devueltos; esquema
+ *           ErrorOperacionYaUsada); REVISION_DE_PAGO_PENDIENTE (otro pedido del grupo
+ *           tiene una revisión de pago sin resolver; details.pedido); o
+ *           CONFLICTO_REINTENTABLE (dos confirmaciones chocaron en la base: volver a
+ *           intentar).
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/Error'
+ *               oneOf:
+ *                 - $ref: '#/components/schemas/ErrorOperacionYaUsada'
+ *                 - $ref: '#/components/schemas/Error'
  *             examples:
  *               noPagable:
  *                 value:
@@ -538,7 +541,8 @@ router.post(
  *                   error: OPERACION_YA_USADA
  *                   details:
  *                     pedidos:
- *                       - numero: VEL-4K7Q2X
+ *                       - id: 41
+ *                         numero: VEL-4K7Q2X
  *                         total: "18500.00"
  *                         estadoPago: aprobado
  *                         estadoPedido: nuevo

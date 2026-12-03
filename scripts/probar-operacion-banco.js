@@ -244,7 +244,8 @@ const exigir = (condicion, mensaje) => {
     exigir(
       rechazo.error === "OPERACION_YA_USADA" &&
         rechazo.details?.pedidos?.length === 1 &&
-        rechazo.details.pedidos[0].numero === ganador.numero,
+        rechazo.details.pedidos[0].numero === ganador.numero &&
+        rechazo.details.pedidos[0].id === ganador.id,
       `El 409 no trajo al ganador: ${JSON.stringify(rechazo)}`
     );
     exigir(ganador.operacionBanco === n1, `Se guardó ${ganador.operacionBanco}`);

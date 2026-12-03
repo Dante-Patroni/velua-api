@@ -140,7 +140,13 @@ describe("POST /admin/pedidos/:id/pago-confirmado", () => {
   test("el número usado en otros pedidos: 409 OPERACION_YA_USADA con el grupo y la suma", async () => {
     const details = {
       pedidos: [
-        { numero: "VEL-BBBBBB", total: "18500.00", estadoPago: "aprobado", estadoPedido: "nuevo" },
+        {
+          id: 2,
+          numero: "VEL-BBBBBB",
+          total: "18500.00",
+          estadoPago: "aprobado",
+          estadoPedido: "nuevo",
+        },
       ],
       sumaConEste: "31200.50",
     };

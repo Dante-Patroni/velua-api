@@ -222,13 +222,56 @@ module.exports = {
           },
           details: {
             type: "object",
-            description: "Solo en DATOS_INVALIDOS. Un mensaje por campo con error.",
+            description:
+              "En DATOS_INVALIDOS, un mensaje por campo con error. Algunos 409 traen details propios, con su esquema en la ruta (por ejemplo, ErrorOperacionYaUsada).",
             additionalProperties: {
               type: "string",
             },
           },
         },
         required: ["error"],
+      },
+      ErrorOperacionYaUsada: {
+        type: "object",
+        description:
+          "409 OPERACION_YA_USADA de pago-confirmado: otros pedidos ya usan el número de operación. Para confirmar igual, se reenvía con pagoCompartido: true.",
+        properties: {
+          error: { type: "string", enum: ["OPERACION_YA_USADA"] },
+          details: {
+            type: "object",
+            properties: {
+              pedidos: {
+                type: "array",
+                description: "Los pedidos que ya usan el número, en orden de id.",
+                items: {
+                  type: "object",
+                  properties: {
+                    id: { type: "integer", example: 41, description: "Para enlazar al detalle en el panel." },
+                    numero: { type: "string", example: "VEL-4K7Q2X" },
+                    total: { type: "string", example: "18500.00" },
+                    estadoPago: {
+                      type: "string",
+                      enum: ["pendiente", "aprobado", "rechazado", "cancelado", "devuelto"],
+                    },
+                    estadoPedido: {
+                      type: "string",
+                      enum: ["nuevo", "en_preparacion", "enviado", "entregado", "cancelado"],
+                    },
+                  },
+                  required: ["id", "numero", "total", "estadoPago", "estadoPedido"],
+                },
+              },
+              sumaConEste: {
+                type: "string",
+                example: "31200.00",
+                description:
+                  "Suma de los totales de esos pedidos y del que se confirma. Los devueltos aparecen en la lista, pero no suman.",
+              },
+            },
+            required: ["pedidos", "sumaConEste"],
+          },
+        },
+        required: ["error", "details"],
       },
       Meta: {
         type: "object",

@@ -865,6 +865,7 @@ describe("confirmarPagoTransferencia", () => {
       expect(error.details).toEqual({
         pedidos: [
           {
+            id: 2,
             numero: "VEL-BBBBBB",
             total: "18500.00",
             estadoPago: "aprobado",
@@ -925,6 +926,8 @@ describe("confirmarPagoTransferencia", () => {
 
       expect(error.message).toBe("OPERACION_YA_USADA");
       expect(error.details.pedidos.map((p) => p.numero)).toEqual(["VEL-BBBBBB", "VEL-CCCCCC"]);
+      // Con el id, para que el panel enlace a cada pedido.
+      expect(error.details.pedidos.map((p) => p.id)).toEqual([2, 3]);
       expect(error.details.sumaConEste).toBe("32200.50");
     });
 
