@@ -2,7 +2,7 @@ const { Model, DataTypes } = require("sequelize");
 
 /**
  * @description Define el modelo Arrepentimiento: una solicitud de revocación de una
- * compra hecha con el botón de arrepentimiento (Resolución 424/2020).
+ * compra hecha con el botón de arrepentimiento (Disposición 954/2025).
  *
  * El número de pedido se guarda como texto, sin clave foránea: la clienta puede no
  * tenerlo o escribirlo mal, y la solicitud se registra igual. La dueña la vincula

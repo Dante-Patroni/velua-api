@@ -69,7 +69,7 @@ const validarArrepentimiento = [
  *     tags: [Arrepentimiento]
  *     summary: Solicitar el arrepentimiento de una compra
  *     description: >
- *       Botón de arrepentimiento (Resolución 424/2020). No requiere registrarse.
+ *       Botón de arrepentimiento (Disposición 954/2025). No requiere registrarse.
  *       Siempre registra la solicitud y devuelve un código de trámite, que
  *       también se le manda por mail a la clienta.
  *

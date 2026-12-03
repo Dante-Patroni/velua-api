@@ -350,7 +350,7 @@ _Terminado cuando:_ la dueña de la marca toma un pedido real, lo marca como env
 
 Página de marca y proceso, reseñas, términos, política de cambios (separada del arrepentimiento) y privacidad, metadatos y sitemap.
 
-**Arrepentimiento (Res. 424/2020):** la API ya recibe las solicitudes. Falta enviar el código de la solicitud por email dentro de las 24 horas, y el botón visible desde la página de inicio, sin registro (Pablo). Sello de garantía en el envoltorio interno de la bolsita de lino, por higiene.
+**Arrepentimiento (Disposición 954/2025):** la API ya recibe las solicitudes. Falta enviar el código de la solicitud por email dentro de las 24 horas, y el botón visible desde la página de inicio, sin registro (Pablo). Sello de garantía en el envoltorio interno de la bolsita de lino, por higiene.
 
 _Terminado cuando:_ el checklist legal está completo y verificado contra la normativa vigente.
 
