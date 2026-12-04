@@ -189,17 +189,28 @@ const exigir = (condicion, mensaje) => {
    * @description Confirma por HTTP el pago de un pedido.
    * @param {Object} pedido - Pedido.
    * @param {string} numeroOperacion - Número, tal como lo escribiría la dueña.
-   * @param {boolean} [compartido] - Si manda pagoCompartido: true.
+   * @param {{pedidosVistos: number[], sumaVista: string}|null} [huella] - Lo que vio
+   *   en el 409; si viene, manda pagoCompartido: true con la huella, como el panel.
    * @returns {Promise<{status: number, cuerpo: *}>} Respuesta.
    */
-  const confirmar = (pedido, numeroOperacion, compartido = false) =>
+  const confirmar = (pedido, numeroOperacion, huella = null) =>
     pedir(`/admin/pedidos/${pedido.id}/pago-confirmado`, {
       method: "POST",
-      body: compartido
-        ? { verificadoEnBanco: true, numeroOperacion, pagoCompartido: true }
+      body: huella
+        ? { verificadoEnBanco: true, numeroOperacion, pagoCompartido: true, ...huella }
         : { verificadoEnBanco: true, numeroOperacion },
       cookie,
     });
+
+  /**
+   * @description La huella que manda el panel: los ids y la suma del 409 que vio.
+   * @param {{cuerpo: *}} respuesta - Un 409 OPERACION_YA_USADA o GRUPO_CAMBIO.
+   * @returns {{pedidosVistos: number[], sumaVista: string}} Huella.
+   */
+  const huellaDe = ({ cuerpo }) => ({
+    pedidosVistos: cuerpo.details.pedidos.map((p) => p.id),
+    sumaVista: cuerpo.details.sumaConEste,
+  });
 
   const eventos = (pedidoId, texto) =>
     db.PedidoEvento.count({ where: { pedidoId, detalle: { [Op.like]: `${texto}%` } } });
@@ -260,7 +271,11 @@ const exigir = (condicion, mensaje) => {
     );
 
     // 2. El perdedor, con pagoCompartido
-    const compartida = await confirmar(perdedor, n1, true);
+    const compartida = await confirmar(
+      perdedor,
+      n1,
+      huellaDe(respuestas.find((r) => r.status === 409))
+    );
     exigir(
       compartida.status === 200 &&
         JSON.stringify(compartida.cuerpo.compartidaCon) === JSON.stringify([ganador.numero]),
@@ -271,7 +286,9 @@ const exigir = (condicion, mensaje) => {
         (await eventos(perdedor.id, "Transferencia confirmada")) === 1,
       "No quedó un evento en cada pedido del grupo"
     );
-    console.log("✓ 2. Con pagoCompartido confirma y deja un evento en cada pedido del grupo");
+    console.log(
+      "✓ 2. Con pagoCompartido y la huella confirma, y deja un evento en cada pedido del grupo"
+    );
 
     // 3. Un tercer pedido
     const c = await crearPendiente("c");
@@ -284,27 +301,59 @@ const exigir = (condicion, mensaje) => {
       `El tercer pedido respondió ${tercero.status} ${JSON.stringify(tercero.cuerpo)}`
     );
     exigir(
-      (await confirmar(c, n1, true)).status === 200,
+      (await confirmar(c, n1, huellaDe(tercero))).status === 200,
       "El tercero no confirmó con pagoCompartido"
     );
     console.log(
       "✓ 3. Un tercer pedido vuelve a pasar por el 409, con los dos anteriores y la suma"
     );
 
-    // 4. Número existente, dos confirmaciones simultáneas con pagoCompartido
+    // 4. Dos pestañas: las dos ven el grupo {a, b, c} y confirman a la vez
     const d = await crearPendiente("d");
     const e = await crearPendiente("e");
-    const dobles = await Promise.all([confirmar(d, n1, true), confirmar(e, n1, true)]);
+    const vistas = [await confirmar(d, n1), await confirmar(e, n1)];
     exigir(
-      dobles.every((r) => r.status === 200),
+      vistas.every((r) => r.status === 409 && r.cuerpo.details?.pedidos?.length === 3),
+      `D y E no vieron el mismo grupo: ${vistas.map((r) => r.status).join(" y ")}`
+    );
+    const delGrupo = { where: { pedidoId: [a.id, b.id, c.id, d.id, e.id] } };
+    const eventosAntes = await db.PedidoEvento.count(delGrupo);
+    const dobles = await Promise.all([
+      confirmar(d, n1, huellaDe(vistas[0])),
+      confirmar(e, n1, huellaDe(vistas[1])),
+    ]);
+    exigir(
+      JSON.stringify(dobles.map((r) => r.status).sort()) === "[200,409]",
       `Dos compartidas simultáneas respondieron ${dobles.map((r) => r.status).join(" y ")}`
     );
-    const vistos = dobles.map((r) => r.cuerpo.compartidaCon.length).sort();
+    await d.reload();
+    await e.reload();
+    const [ganadorDe, perdedorDe] = d.estadoPago === "aprobado" ? [d, e] : [e, d];
+    const cambio = dobles.find((r) => r.status === 409);
     exigir(
-      JSON.stringify(vistos) === "[3,4]",
-      `La segunda no vio a la primera: ${JSON.stringify(vistos)}`
+      cambio.cuerpo.error === "GRUPO_CAMBIO" &&
+        cambio.cuerpo.details?.pedidos?.length === 4 &&
+        cambio.cuerpo.details.pedidos.some((p) => p.id === ganadorDe.id),
+      `La segunda no recibió GRUPO_CAMBIO con el ganador: ${JSON.stringify(cambio.cuerpo)}`
     );
-    console.log("✓ 4. Dos compartidas simultáneas confirman, y la segunda ve a la primera");
+    exigir(
+      perdedorDe.estadoPago === "pendiente" && perdedorDe.operacionBanco === null,
+      "La pestaña que perdió quedó aprobada o con el número"
+    );
+    // El ganador deja uno en él y uno en cada pedido de {a, b, c}; el perdedor, ninguno.
+    const nuevosEventos = (await db.PedidoEvento.count(delGrupo)) - eventosAntes;
+    exigir(
+      nuevosEventos === 4 && (await eventos(perdedorDe.id, "Transferencia")) === 0,
+      `GRUPO_CAMBIO dejó eventos (${nuevosEventos} nuevos en el grupo, se esperaban 4)`
+    );
+    const reintento = await confirmar(perdedorDe, n1, huellaDe(cambio));
+    exigir(
+      reintento.status === 200 && reintento.cuerpo.compartidaCon?.length === 4,
+      `Con la huella nueva respondió ${reintento.status} ${JSON.stringify(reintento.cuerpo)}`
+    );
+    console.log(
+      "✓ 4. Dos pestañas con el mismo grupo: una confirma, la otra recibe GRUPO_CAMBIO sin escribir nada"
+    );
 
     // 5. Orden de bloqueos: compartidas contra dobles clics sobre pedidos del grupo
     const antes = await deadlocks();
@@ -313,7 +362,10 @@ const exigir = (condicion, mensaje) => {
     exigir((await confirmar(primero, n2)).status === 200, "No se confirmó el primero de la ronda");
     for (let ronda = 0; ronda < 8; ronda += 1) {
       const nuevo = await crearPendiente(`f${ronda + 1}`);
-      const carrera = [confirmar(nuevo, n2, true), confirmar(primero, n2, true)];
+      const visto = await confirmar(nuevo, n2);
+      exigir(visto.status === 409, `Ronda ${ronda}: el nuevo respondió ${visto.status}`);
+      const huella = huellaDe(visto);
+      const carrera = [confirmar(nuevo, n2, huella), confirmar(primero, n2, huella)];
       const r = await Promise.all(ronda % 2 ? carrera.reverse() : carrera);
       exigir(
         r.every((x) => x.status === 200),

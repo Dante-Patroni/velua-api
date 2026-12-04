@@ -152,14 +152,15 @@ class PedidoAdminController {
   confirmarPago = async (req, res) => {
     try {
       const { id } = matchedData(req, { locations: ["params"] });
-      const { verificadoEnBanco, numeroOperacion, pagoCompartido } = matchedData(req, {
-        locations: ["body"],
-      });
+      const { verificadoEnBanco, numeroOperacion, pagoCompartido, pedidosVistos, sumaVista } =
+        matchedData(req, { locations: ["body"] });
       const resultado = await this.estados.confirmarPagoTransferencia(id, {
         usuarioId: req.usuario.id,
         verificadoEnBanco,
         numeroOperacion,
         pagoCompartido,
+        pedidosVistos,
+        sumaVista,
       });
       res.status(200).json(resultado);
     } catch (error) {

@@ -804,6 +804,8 @@ describe("confirmarPagoTransferencia", () => {
       repo.estado.operaciones.push("123456789");
       return repo;
     };
+    /** Lo que vio la dueña en el 409 del grupo {B}: B (18500.00) + este (12700.50). */
+    const compartir = { pagoCompartido: true, pedidosVistos: [2], sumaVista: "31200.50" };
 
     test("guarda el número normalizado, crea su operación y lo anota en el historial", async () => {
       const repo = crearRepositorio({ pedidos: [avisado()] });
@@ -890,7 +892,7 @@ describe("confirmarPagoTransferencia", () => {
     test("con pagoCompartido: confirma y deja un evento en cada pedido del grupo, con el usuario", async () => {
       const repo = conGrupo(yaConfirmado());
 
-      const r = await confirmar(repo, { pagoCompartido: true });
+      const r = await confirmar(repo, compartir);
 
       expect(r).toEqual({ confirmado: true, numero: "VEL-AAAAAA", compartidaCon: ["VEL-BBBBBB"] });
       expect(repo.estado.pedidos[0]).toMatchObject({
@@ -946,7 +948,7 @@ describe("confirmarPagoTransferencia", () => {
     test("un pedido del grupo con revisión pendiente bloquea, aunque venga pagoCompartido", async () => {
       const repo = conGrupo(yaConfirmado({ revisionPagoDesde: AHORA }));
 
-      const error = await confirmar(repo, { pagoCompartido: true }).catch((e) => e);
+      const error = await confirmar(repo, compartir).catch((e) => e);
 
       expect(error.message).toBe("REVISION_DE_PAGO_PENDIENTE");
       expect(error.details).toEqual({ pedido: "VEL-BBBBBB" });
@@ -954,14 +956,128 @@ describe("confirmarPagoTransferencia", () => {
       expect(repo.estado.eventos).toHaveLength(0);
     });
 
-    test("pagoCompartido sin otros pedidos confirma normal y no se anota como compartido", async () => {
-      const repo = crearRepositorio({ pedidos: [avisado()] });
+    test("pagoCompartido con el grupo vacío es GRUPO_CAMBIO: la dueña vio un grupo y ya no está", async () => {
+      const repo = crearRepositorio({ pedidos: [avisado({ total: "12700.50" })] });
 
-      const r = await confirmar(repo, { pagoCompartido: true });
+      const error = await confirmar(repo, compartir).catch((e) => e);
 
-      expect(r).toEqual({ confirmado: true, numero: "VEL-AAAAAA" });
-      expect(repo.estado.eventos).toHaveLength(1);
-      expect(repo.estado.eventos[0].detalle).not.toContain("Compartida");
+      expect(error.message).toBe("GRUPO_CAMBIO");
+      expect(error.details).toEqual({ pedidos: [], sumaConEste: "12700.50" });
+      expect(repo.estado.pedidos[0]).toMatchObject({ estadoPago: "pendiente" });
+      expect(repo.estado.pedidos[0].operacionBanco).toBeUndefined();
+      expect(repo.estado.eventos).toHaveLength(0);
+      // La operación nueva tampoco queda: el error deshace la transacción.
+      expect(repo.estado.operaciones).toEqual([]);
+    });
+
+    describe("huella del grupo (TOCTOU)", () => {
+      /** B (id 2) ya confirmado; C (id 3) también, con el mismo número. */
+      const yaConfirmadoC = (cambios = {}) =>
+        yaConfirmado({ id: 3, numero: "VEL-CCCCCC", total: "1000.00", ...cambios });
+
+      test("la huella igual confirma; el orden de los id no importa", async () => {
+        const repo = conGrupo(yaConfirmado(), yaConfirmadoC());
+
+        const r = await confirmar(repo, {
+          pagoCompartido: true,
+          pedidosVistos: [3, 2],
+          sumaVista: "32200.50",
+        });
+
+        expect(r).toMatchObject({ confirmado: true, compartidaCon: ["VEL-BBBBBB", "VEL-CCCCCC"] });
+      });
+
+      test("la suma se compara en centavos: 032200.50 es la misma suma", async () => {
+        const repo = conGrupo(yaConfirmado(), yaConfirmadoC());
+
+        const r = await confirmar(repo, {
+          pagoCompartido: true,
+          pedidosVistos: [2, 3],
+          sumaVista: "032200.50",
+        });
+
+        expect(r.confirmado).toBe(true);
+      });
+
+      test.each([
+        ["se sumó un pedido (vio solo B)", [2], "31200.50"],
+        ["se fue un pedido (vio B, C y otro)", [2, 3, 9], "32200.50"],
+        ["otro pedido con la misma suma", [9, 3], "32200.50"],
+      ])("%s: GRUPO_CAMBIO con el grupo actual, sin escribir nada", async (_caso, ids, suma) => {
+        const repo = conGrupo(yaConfirmado(), yaConfirmadoC());
+
+        const error = await confirmar(repo, {
+          pagoCompartido: true,
+          pedidosVistos: ids,
+          sumaVista: suma,
+        }).catch((e) => e);
+
+        expect(error.message).toBe("GRUPO_CAMBIO");
+        expect(error.details.pedidos.map((p) => p.id)).toEqual([2, 3]);
+        expect(error.details.sumaConEste).toBe("32200.50");
+        expect(repo.estado.pedidos[0]).toMatchObject({ estadoPago: "pendiente" });
+        expect(repo.estado.pedidos[0].operacionBanco).toBeUndefined();
+        expect(repo.estado.eventos).toHaveLength(0);
+      });
+
+      test("el mismo grupo con un pedido que pasó a devuelto (la suma cambió): GRUPO_CAMBIO", async () => {
+        const repo = conGrupo(yaConfirmado(), yaConfirmadoC({ estadoPago: "devuelto" }));
+
+        // Vio B y C aprobados: 18500 + 1000 + 12700.50
+        const error = await confirmar(repo, {
+          pagoCompartido: true,
+          pedidosVistos: [2, 3],
+          sumaVista: "32200.50",
+        }).catch((e) => e);
+
+        expect(error.message).toBe("GRUPO_CAMBIO");
+        expect(error.details.sumaConEste).toBe("31200.50");
+      });
+
+      test("se sumó un pedido devuelto (la suma no cambió, los id sí): GRUPO_CAMBIO", async () => {
+        const repo = conGrupo(yaConfirmado(), yaConfirmadoC({ estadoPago: "devuelto" }));
+
+        // Vio solo B: 18500 + 12700.50. C devuelto no suma, así que la suma es igual.
+        const error = await confirmar(repo, compartir).catch((e) => e);
+
+        expect(error.message).toBe("GRUPO_CAMBIO");
+        expect(error.details.pedidos.map((p) => p.id)).toEqual([2, 3]);
+        expect(error.details.sumaConEste).toBe("31200.50");
+        expect(repo.estado.pedidos[0].operacionBanco).toBeUndefined();
+        expect(repo.estado.eventos).toHaveLength(0);
+      });
+
+      test.each([
+        ["sin huella", {}],
+        ["sin pedidosVistos", { sumaVista: "31200.50" }],
+        ["sin sumaVista", { pedidosVistos: [2] }],
+        ["pedidosVistos vacío", { pedidosVistos: [], sumaVista: "31200.50" }],
+        ["un id como texto", { pedidosVistos: ["2"], sumaVista: "31200.50" }],
+        ["un id de 2^53", { pedidosVistos: [2 ** 53], sumaVista: "31200.50" }],
+        ["un id repetido", { pedidosVistos: [2, 2], sumaVista: "31200.50" }],
+        ["la suma como número", { pedidosVistos: [2], sumaVista: 31200.5 }],
+      ])(
+        "con pagoCompartido y %s: DATOS_INVALIDOS sin abrir la transacción",
+        async (_c, huella) => {
+          const repo = conGrupo(yaConfirmado());
+
+          const error = await confirmar(repo, { pagoCompartido: true, ...huella }).catch((e) => e);
+
+          expect(error.message).toBe("DATOS_INVALIDOS");
+          expect(repo.transaccion).not.toHaveBeenCalled();
+        }
+      );
+
+      test("la huella sin pagoCompartido: DATOS_INVALIDOS sin abrir la transacción", async () => {
+        const repo = conGrupo(yaConfirmado());
+
+        const error = await confirmar(repo, { pedidosVistos: [2], sumaVista: "31200.50" }).catch(
+          (e) => e
+        );
+
+        expect(error.message).toBe("DATOS_INVALIDOS");
+        expect(repo.transaccion).not.toHaveBeenCalled();
+      });
     });
 
     test("el doble clic sigue siendo YA_CONFIRMADO y no deja la operación nueva", async () => {
@@ -970,7 +1086,7 @@ describe("confirmarPagoTransferencia", () => {
       });
       repo.estado.operaciones.push("999999");
 
-      const r = await confirmar(repo, { pagoCompartido: true });
+      const r = await confirmar(repo, compartir);
 
       expect(r).toEqual({ confirmado: false, numero: "VEL-AAAAAA", motivo: "YA_CONFIRMADO" });
       expect(repo.estado.operaciones).toEqual(["999999"]);
@@ -980,10 +1096,10 @@ describe("confirmarPagoTransferencia", () => {
 
     test("repetir una confirmación compartida no duplica eventos en el grupo", async () => {
       const repo = conGrupo(yaConfirmado());
-      await confirmar(repo, { pagoCompartido: true });
+      await confirmar(repo, compartir);
       const eventos = repo.estado.eventos.length;
 
-      const r = await confirmar(repo, { pagoCompartido: true });
+      const r = await confirmar(repo, compartir);
 
       expect(r.motivo).toBe("YA_CONFIRMADO");
       expect(repo.estado.eventos).toHaveLength(eventos);
@@ -1029,7 +1145,7 @@ describe("confirmarPagoTransferencia", () => {
         repo.estado.eventos.push(evento);
       });
 
-      await expect(confirmar(repo, { pagoCompartido: true })).rejects.toThrow("falla el evento");
+      await expect(confirmar(repo, compartir)).rejects.toThrow("falla el evento");
       expect(repo.estado.pedidos[0]).toMatchObject({ estadoPago: "pendiente" });
       expect(repo.estado.pedidos[0].operacionBanco).toBeUndefined();
       expect(repo.estado.eventos).toHaveLength(0);
