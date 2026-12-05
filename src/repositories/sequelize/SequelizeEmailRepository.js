@@ -17,9 +17,9 @@ const aUtc = (fecha) => fecha.toISOString().slice(0, 19).replace("T", " ");
 /**
  * @description Implementación en Sequelize de la bandeja de salida para el enviador.
  *
- * Cada marca de resultado exige `estado = 'enviando'`: si otra vuelta ya liberó
- * el mail por colgado (y quizás lo tomó de nuevo), una marca tardía no pisa lo
- * que pasó después.
+ * Cada marca de resultado exige `estado = 'enviando'` **y el mismo `tomado_en`
+ * de su toma**: si el mail se liberó por colgado y otra vuelta lo tomó de nuevo,
+ * una marca tardía de la primera toma no pisa a la segunda.
  */
 class SequelizeEmailRepository extends EmailRepository {
   /**
@@ -102,42 +102,52 @@ class SequelizeEmailRepository extends EmailRepository {
   }
 
   /**
+   * @description Condición de una marca: el mail sigue en `enviando` y es la
+   * misma toma (mismo `tomado_en`, tal como lo devolvió tomarLote).
+   * @param {{id: number, tomadoEn: Date}} toma - Mail tomado.
+   * @returns {Object} Condición para el where.
+   */
+  #deEstaToma({ id, tomadoEn }) {
+    return { id, estado: "enviando", tomadoEn };
+  }
+
+  /**
    * @description Marca un mail como enviado.
-   * @param {number} id - Id del mail.
+   * @param {{id: number, tomadoEn: Date}} toma - Mail tomado.
    * @param {Date} ahora - Reloj.
    * @returns {Promise<void>}
    */
-  async marcarEnviado(id, ahora) {
+  async marcarEnviado(toma, ahora) {
     await this.models.EmailPendiente.update(
       { estado: "enviado", enviadoEn: ahora, ultimoError: null },
-      { where: { id, estado: "enviando" } }
+      { where: this.#deEstaToma(toma) }
     );
   }
 
   /**
    * @description Devuelve un mail a `pendiente` para reintentarlo más tarde.
-   * @param {number} id - Id del mail.
+   * @param {{id: number, tomadoEn: Date}} toma - Mail tomado.
    * @param {string} codigo - Código del error, sin datos.
    * @param {Date} enviarDesde - Desde cuándo reintentar.
    * @returns {Promise<void>}
    */
-  async marcarReintento(id, codigo, enviarDesde) {
+  async marcarReintento(toma, codigo, enviarDesde) {
     await this.models.EmailPendiente.update(
       { estado: "pendiente", ultimoError: codigo, enviarDesde },
-      { where: { id, estado: "enviando" } }
+      { where: this.#deEstaToma(toma) }
     );
   }
 
   /**
    * @description Marca un mail como `fallido`.
-   * @param {number} id - Id del mail.
+   * @param {{id: number, tomadoEn: Date}} toma - Mail tomado.
    * @param {string} codigo - Código del error, sin datos.
    * @returns {Promise<void>}
    */
-  async marcarFallido(id, codigo) {
+  async marcarFallido(toma, codigo) {
     await this.models.EmailPendiente.update(
       { estado: "fallido", ultimoError: codigo },
-      { where: { id, estado: "enviando" } }
+      { where: this.#deEstaToma(toma) }
     );
   }
 }

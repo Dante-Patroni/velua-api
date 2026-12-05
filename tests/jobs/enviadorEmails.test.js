@@ -39,6 +39,7 @@ const mail = (cambios = {}) => ({
   datos: { numero: "VEL-TV89DE", nombre: "Ana", total: "8075.00" },
   estado: "enviando",
   intentos: 1,
+  tomadoEn: new Date("2026-12-05T17:59:00.000Z"),
   ...cambios,
 });
 
@@ -102,11 +103,16 @@ describe("EnviadorEmails.ejecutarVuelta", () => {
         idempotencia: "email/41",
       })
     );
-    expect(repo.marcarEnviado).toHaveBeenCalledWith(41, AHORA);
+    expect(repo.marcarEnviado).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 41, tomadoEn: mail().tomadoEn }),
+      AHORA
+    );
   });
 
   it("el código de arrepentimiento va primero en la prioridad", () => {
-    expect(PRIORIDAD[0]).toBe("arrepentimiento_recibido");
+    // Solo el código a la clienta: el aviso a la dueña va con prioridad normal, así
+    // cada solicitud falsa del formulario público no le quita el doble de cuota a los pedidos.
+    expect([...PRIORIDAD]).toEqual(["arrepentimiento_recibido"]);
   });
 
   it("fuera de producción, el mail va a EMAIL_DESTINO_PRUEBA, nunca a la clienta", async () => {
@@ -132,7 +138,7 @@ describe("EnviadorEmails.ejecutarVuelta", () => {
     expect(r.reintentos).toBe(1);
     const espera = ESPERAS_MIN[1] * 60 * 1000;
     expect(repo.marcarReintento).toHaveBeenCalledWith(
-      41,
+      expect.objectContaining({ id: 41 }),
       codigo,
       new Date(AHORA.getTime() + espera)
     );
@@ -141,6 +147,10 @@ describe("EnviadorEmails.ejecutarVuelta", () => {
 
   it("las esperas crecen y el último intento no se reintenta", async () => {
     expect([...ESPERAS_MIN]).toEqual([...ESPERAS_MIN].sort((a, b) => a - b));
+    // La cuota diaria se renueva a la medianoche UTC o a las 24 horas: el último
+    // intento tiene que caer después de un día entero, en cualquiera de los dos casos.
+    expect(ESPERAS_MIN.reduce((a, b) => a + b, 0)).toBeGreaterThan(1440);
+    expect(ESPERAS_MIN.at(-1)).toBeGreaterThanOrEqual(1440);
 
     const { enviador, repo } = crear({
       lote: [mail({ intentos: INTENTOS_MAX })],
@@ -150,7 +160,10 @@ describe("EnviadorEmails.ejecutarVuelta", () => {
     await enviador.ejecutarVuelta();
 
     expect(repo.marcarReintento).not.toHaveBeenCalled();
-    expect(repo.marcarFallido).toHaveBeenCalledWith(41, "HTTP_503");
+    expect(repo.marcarFallido).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 41 }),
+      "HTTP_503"
+    );
   });
 
   it("un rechazo permanente (4xx) va a fallido enseguida, sin reintentar", async () => {
@@ -161,7 +174,10 @@ describe("EnviadorEmails.ejecutarVuelta", () => {
     const r = await enviador.ejecutarVuelta();
 
     expect(r.fallidos).toBe(1);
-    expect(repo.marcarFallido).toHaveBeenCalledWith(41, "HTTP_422");
+    expect(repo.marcarFallido).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 41 }),
+      "HTTP_422"
+    );
     expect(repo.marcarReintento).not.toHaveBeenCalled();
   });
 
@@ -179,7 +195,7 @@ describe("EnviadorEmails.ejecutarVuelta", () => {
     await enviador.ejecutarVuelta();
 
     expect(transporte.enviar).not.toHaveBeenCalled();
-    expect(repo.marcarFallido).toHaveBeenCalledWith(41, codigo);
+    expect(repo.marcarFallido).toHaveBeenCalledWith(expect.objectContaining({ id: 41 }), codigo);
   });
 
   it("el log nombra id, tipo y pedido, nunca el destinatario ni el cuerpo", async () => {
@@ -230,6 +246,30 @@ describe("EnviadorEmails.ejecutarVuelta", () => {
 
     expect(segunda.salteada).toBe(true);
     expect(repo.tomarLote).toHaveBeenCalledTimes(1);
+  });
+
+  it("avisa en el log una vez por vuelta cuando la cuota diaria pasa de 80", async () => {
+    const { enviador, logger } = crear({
+      lote: [mail(), mail({ id: 42 })],
+      resultado: { ok: true, reintentar: false, codigo: null, cuotaDiaria: 83 },
+    });
+
+    const r = await enviador.ejecutarVuelta();
+
+    expect(r.cuotaDiaria).toBe(83);
+    const avisos = logger.warn.mock.calls.flat().filter((l) => l.includes("cuota diaria"));
+    expect(avisos).toEqual([expect.stringContaining("83 mails usados hoy")]);
+  });
+
+  it("con la cuota por debajo de 80, no avisa", async () => {
+    const { enviador, logger } = crear({
+      resultado: { ok: true, reintentar: false, codigo: null, cuotaDiaria: 79 },
+    });
+
+    const r = await enviador.ejecutarVuelta();
+
+    expect(r).not.toHaveProperty("cuotaDiaria");
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it("avisa en el log cuando libera colgados", async () => {

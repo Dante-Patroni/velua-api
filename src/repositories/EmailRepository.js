@@ -29,33 +29,36 @@ class EmailRepository {
   }
 
   /**
-   * @description Marca un mail como enviado.
-   * @param {number} _id - Id del mail.
+   * @description Marca un mail como enviado, solo si sigue en `enviando` con la
+   * misma toma (mismo `tomado_en`).
+   * @param {{id: number, tomadoEn: Date}} _toma - Mail tomado.
    * @param {Date} _ahora - Reloj.
    * @returns {Promise<void>}
    */
-  async marcarEnviado(_id, _ahora) {
+  async marcarEnviado(_toma, _ahora) {
     throw new Error("Metodo marcarEnviado no implementado");
   }
 
   /**
-   * @description Devuelve un mail a `pendiente` para reintentarlo más tarde.
-   * @param {number} _id - Id del mail.
+   * @description Devuelve un mail a `pendiente` para reintentarlo más tarde, solo
+   * si sigue en la misma toma.
+   * @param {{id: number, tomadoEn: Date}} _toma - Mail tomado.
    * @param {string} _codigo - Código del error, sin datos.
    * @param {Date} _enviarDesde - Desde cuándo reintentar.
    * @returns {Promise<void>}
    */
-  async marcarReintento(_id, _codigo, _enviarDesde) {
+  async marcarReintento(_toma, _codigo, _enviarDesde) {
     throw new Error("Metodo marcarReintento no implementado");
   }
 
   /**
-   * @description Marca un mail como `fallido`: no se reintenta más.
-   * @param {number} _id - Id del mail.
+   * @description Marca un mail como `fallido`: no se reintenta más. Solo si sigue
+   * en la misma toma.
+   * @param {{id: number, tomadoEn: Date}} _toma - Mail tomado.
    * @param {string} _codigo - Código del error, sin datos.
    * @returns {Promise<void>}
    */
-  async marcarFallido(_id, _codigo) {
+  async marcarFallido(_toma, _codigo) {
     throw new Error("Metodo marcarFallido no implementado");
   }
 }

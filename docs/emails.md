@@ -33,18 +33,40 @@ fuera de producción, todo a `EMAIL_DESTINO_PRUEBA`.
    fila diga `enviando`.
 3. Fuera de la transacción: se arma el mail (`src/mailer/plantillas.js`) y se
    manda con `Idempotency-Key: email/<id>`.
-4. Resultado: `enviado`; ante 429, 5xx, timeout o corte de red, vuelve a
-   `pendiente` con espera creciente (1, 5, 15, 60, 180, 360 y 720 minutos, 8
-   intentos: menos de un día, para que un 429 por la cuota diaria no lo deje
-   `fallido` antes de que la cuota se renueve); ante otro 4xx, `fallido` enseguida.
+4. Resultado: `enviado`; ante un error pasajero, vuelve a `pendiente` con espera
+   creciente (1, 5, 15, 60, 180, 360 y 1440 minutos, 8 intentos); ante un error
+   permanente, `fallido` enseguida.
 
-Cada marca exige `estado = 'enviando'`: una marca tardía no pisa lo que pasó
-después. Si el proceso se corta entre el envío y la marca, el mail puede salir dos
-veces; la clave de idempotencia lo evita dentro de las 24 horas de Resend.
+| Respuesta de Resend                                            | Código                  | ¿Reintenta? |
+| -------------------------------------------------------------- | ----------------------- | ----------- |
+| 429 `daily_quota_exceeded`                                     | `CUOTA_DIARIA`          | Sí          |
+| 429 `monthly_quota_exceeded`                                   | `CUOTA_MENSUAL`         | Sí          |
+| 429 por velocidad, 5xx, timeout, corte de red                  | `HTTP_…`, `TIMEOUT`…    | Sí          |
+| 409 `concurrent_idempotent_requests` (otra en curso)           | `IDEMPOTENCIA_EN_CURSO` | Sí          |
+| 409 `invalid_idempotent_request` (misma clave, otro contenido) | `IDEMPOTENCIA_DISTINTA` | No          |
+| Cualquier otro 4xx                                             | `HTTP_4xx`              | No          |
 
-**Prioridad:** `arrepentimiento_recibido` y `arrepentimiento_aviso` salen
-primero. La cuota del plan gratuito es compartida, y el código de arrepentimiento
-tiene plazo legal (24 horas, Disposición 954/2025, art. 5).
+**Las esperas suman más de un día a propósito** (pedido del mentor en el #107):
+con la cuota diaria agotada, Resend no encola el mail, y la cuota se renueva a la
+medianoche UTC o a las 24 horas, según la página de su documentación. El último
+intento cae después de cualquiera de los dos. Un test fija que la suma supere los
+1440 minutos.
+
+**Cuota:** Resend informa en `x-resend-daily-quota` cuántos mails se usaron en el
+día (solo en el plan gratis). Al pasar de 80 (el tope es 100), la vuelta deja un
+`warn` en el log.
+
+Cada marca exige `estado = 'enviando'` **y el mismo `tomado_en` de su toma**: si
+el mail se liberó por colgado y otra vuelta lo tomó de nuevo, una marca tardía de
+la primera toma no pisa a la segunda. Si el proceso se corta entre el envío y la
+marca, el mail puede salir dos veces; la clave de idempotencia lo evita dentro de
+las 24 horas de Resend.
+
+**Prioridad:** solo `arrepentimiento_recibido` sale primero: el código tiene plazo
+legal (24 horas, Disposición 954/2025, art. 5) y la cuota del plan es compartida.
+El aviso a la dueña va con prioridad normal: el formulario es público y cada
+solicitud encola dos mails; con los dos primero, cada solicitud falsa les quitaría
+a los pedidos el doble de cuota.
 
 ## Plantillas: reglas de seguridad
 

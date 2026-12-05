@@ -24,7 +24,7 @@ describe("ResendTransporte.enviar", () => {
 
     const r = await t.enviar(MAIL);
 
-    expect(r).toEqual({ ok: true, reintentar: false, codigo: null });
+    expect(r).toEqual({ ok: true, reintentar: false, codigo: null, cuotaDiaria: null });
     const [url, opciones] = fetch.mock.calls[0];
     expect(url).toBe("https://api.resend.com/emails");
     expect(opciones.method).toBe("POST");
@@ -63,7 +63,12 @@ describe("ResendTransporte.enviar", () => {
       fetch: jest.fn().mockRejectedValue(error),
     });
 
-    await expect(t.enviar(MAIL)).resolves.toEqual({ ok: false, reintentar: true, codigo });
+    await expect(t.enviar(MAIL)).resolves.toEqual({
+      ok: false,
+      reintentar: true,
+      codigo,
+      cuotaDiaria: null,
+    });
   });
 
   it("corta de verdad por timeout (AbortSignal)", async () => {
@@ -77,7 +82,69 @@ describe("ResendTransporte.enviar", () => {
       ok: false,
       reintentar: true,
       codigo: "TIMEOUT",
+      cuotaDiaria: null,
     });
+  });
+});
+
+describe("ResendTransporte.enviar con el cuerpo del error y la cuota", () => {
+  /**
+   * @description Un fetch falso con status, cuerpo JSON y encabezados.
+   * @param {number} status - Status.
+   * @param {*} cuerpo - Lo que devuelve json(); un Error hace que json() falle.
+   * @param {Object} [encabezados] - Encabezados.
+   * @returns {jest.Mock} El fetch.
+   */
+  const fetchCompleto = (status, cuerpo, encabezados = {}) =>
+    jest.fn().mockResolvedValue({
+      status,
+      json: () => (cuerpo instanceof Error ? Promise.reject(cuerpo) : Promise.resolve(cuerpo)),
+      headers: { get: (k) => encabezados[k.toLowerCase()] ?? null },
+    });
+
+  it.each([
+    [429, "daily_quota_exceeded", true, "CUOTA_DIARIA"],
+    [429, "monthly_quota_exceeded", true, "CUOTA_MENSUAL"],
+    [409, "concurrent_idempotent_requests", true, "IDEMPOTENCIA_EN_CURSO"],
+    [409, "invalid_idempotent_request", false, "IDEMPOTENCIA_DISTINTA"],
+    [429, "rate_limit_exceeded", true, "HTTP_429"],
+    [409, "otro_nombre", false, "HTTP_409"],
+    [422, "constructor", false, "HTTP_422"],
+  ])("%i con name %s → reintentar %s, %s", async (status, name, reintentar, codigo) => {
+    const t = new ResendTransporte({
+      apiKey: "re_clave",
+      fetch: fetchCompleto(status, { name, message: "ana@ejemplo.test no existe" }),
+    });
+
+    const r = await t.enviar(MAIL);
+
+    expect(r).toEqual({ ok: false, reintentar, codigo, cuotaDiaria: null });
+    expect(JSON.stringify(r)).not.toContain("ana@");
+  });
+
+  it("si el cuerpo no es JSON, clasifica por el status", async () => {
+    const t = new ResendTransporte({
+      apiKey: "re_clave",
+      fetch: fetchCompleto(503, new SyntaxError("x")),
+    });
+
+    await expect(t.enviar(MAIL)).resolves.toEqual(
+      expect.objectContaining({ reintentar: true, codigo: "HTTP_503" })
+    );
+  });
+
+  it.each([
+    ["83", 83],
+    ["0", 0],
+    ["no-es-un-numero", null],
+    ["-1", null],
+  ])("con x-resend-daily-quota %s informa %s", async (valor, esperado) => {
+    const t = new ResendTransporte({
+      apiKey: "re_clave",
+      fetch: fetchCompleto(200, {}, { "x-resend-daily-quota": valor }),
+    });
+
+    expect((await t.enviar(MAIL)).cuotaDiaria).toBe(esperado);
   });
 });
 

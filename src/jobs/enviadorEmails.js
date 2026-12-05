@@ -14,10 +14,19 @@ const COLGADO_MS = 10 * 60 * 1000;
 
 /**
  * Espera antes de cada reintento, en minutos: después del 1.º intento, 1 minuto;
- * del 2.º, 5; … Cubren algo menos de un día, para que un 429 por la cuota diaria
- * del plan no deje el mail `fallido` antes de que la cuota se renueve.
+ * del 2.º, 5; …; del 7.º, un día entero. Suman más de 1440 minutos a propósito:
+ * con la cuota diaria del plan gratis agotada (429 `daily_quota_exceeded`), Resend
+ * no encola el mail, y la cuota se renueva a la medianoche UTC o a las 24 horas
+ * según la página de su documentación. El último intento tiene que caer después
+ * de cualquiera de los dos, o el mail queda `fallido` sin haber tenido cuota.
  */
-const ESPERAS_MIN = Object.freeze([1, 5, 15, 60, 180, 360, 720]);
+const ESPERAS_MIN = Object.freeze([1, 5, 15, 60, 180, 360, 1440]);
+
+/**
+ * A partir de cuántos mails usados en el día se avisa en el log. El plan gratis
+ * tiene un tope de 100: el aviso llega antes de quedarse sin cuota.
+ */
+const UMBRAL_CUOTA_DIARIA = 80;
 
 /** Intentos máximos: uno más que las esperas. */
 const INTENTOS_MAX = ESPERAS_MIN.length + 1;
@@ -26,8 +35,12 @@ const INTENTOS_MAX = ESPERAS_MIN.length + 1;
  * Tipos que salen primero. La cuota del plan es compartida: un abuso del
  * checkout no puede dejar sin salir un código de arrepentimiento, que tiene
  * plazo legal (24 h, Disposición 954/2025).
+ *
+ * Solo el código a la clienta: el formulario de arrepentimiento es público y cada
+ * solicitud encola dos mails. Si el aviso a la dueña también fuera primero, cada
+ * solicitud falsa le quitaría a los pedidos el doble de cuota.
  */
-const PRIORIDAD = Object.freeze(["arrepentimiento_recibido", "arrepentimiento_aviso"]);
+const PRIORIDAD = Object.freeze(["arrepentimiento_recibido"]);
 
 /**
  * @description Job que vacía la bandeja de salida de mails (t11).
@@ -79,7 +92,8 @@ class EnviadorEmails {
    * instancia: alcanza con una bandera en memoria, y SKIP LOCKED protege de fondo.
    *
    * @returns {Promise<{salteada?: boolean, tomados: number, enviados: number,
-   *   reintentos: number, fallidos: number, errores: number}>} Resumen.
+   *   reintentos: number, fallidos: number, errores: number, cuotaDiaria?: number}>}
+   *   Resumen; cuotaDiaria aparece si pasó el umbral.
    */
   async ejecutarVuelta() {
     const resumen = { tomados: 0, enviados: 0, reintentos: 0, fallidos: 0, errores: 0 };
@@ -114,6 +128,11 @@ class EnviadorEmails {
       resumen.errores++;
       this.logger.error(`[emails] no se pudo tomar el lote (${error.name})`);
     } finally {
+      if (resumen.cuotaDiaria) {
+        this.logger.warn(
+          `[emails] cuota diaria de Resend: ${resumen.cuotaDiaria} mails usados hoy (tope del plan gratis: 100)`
+        );
+      }
       this.corriendo = false;
     }
     return resumen;
@@ -136,7 +155,7 @@ class EnviadorEmails {
       });
     } catch (error) {
       const codigo = error instanceof ErrorPlantilla ? error.codigo : "PLANTILLA";
-      await this.repositorio.marcarFallido(mail.id, codigo);
+      await this.repositorio.marcarFallido(mail, codigo);
       resumen.fallidos++;
       this.logger.error(`[emails] ${quien}: fallido, ${codigo}`);
       return;
@@ -144,7 +163,7 @@ class EnviadorEmails {
 
     const para = this.config.destinoPrueba ?? mail.destinatario;
     if (!esEmailSimple(para)) {
-      await this.repositorio.marcarFallido(mail.id, "DESTINATARIO_INVALIDO");
+      await this.repositorio.marcarFallido(mail, "DESTINATARIO_INVALIDO");
       resumen.fallidos++;
       this.logger.error(`[emails] ${quien}: fallido, DESTINATARIO_INVALIDO`);
       return;
@@ -160,8 +179,12 @@ class EnviadorEmails {
       idempotencia: `email/${mail.id}`,
     });
 
+    if (Number.isSafeInteger(r.cuotaDiaria) && r.cuotaDiaria >= UMBRAL_CUOTA_DIARIA) {
+      resumen.cuotaDiaria = r.cuotaDiaria;
+    }
+
     if (r.ok) {
-      await this.repositorio.marcarEnviado(mail.id, this.ahora());
+      await this.repositorio.marcarEnviado(mail, this.ahora());
       resumen.enviados++;
       this.logger.info(`[emails] ${quien}: enviado`);
       return;
@@ -170,7 +193,7 @@ class EnviadorEmails {
     if (r.reintentar && mail.intentos < INTENTOS_MAX) {
       const espera = ESPERAS_MIN[mail.intentos - 1] ?? ESPERAS_MIN.at(-1);
       const cuando = new Date(this.ahora().getTime() + espera * 60 * 1000);
-      await this.repositorio.marcarReintento(mail.id, r.codigo, cuando);
+      await this.repositorio.marcarReintento(mail, r.codigo, cuando);
       resumen.reintentos++;
       this.logger.warn(
         `[emails] ${quien}: ${r.codigo}, intento ${mail.intentos} de ${INTENTOS_MAX}, reintenta en ${espera} min`
@@ -178,7 +201,7 @@ class EnviadorEmails {
       return;
     }
 
-    await this.repositorio.marcarFallido(mail.id, r.codigo);
+    await this.repositorio.marcarFallido(mail, r.codigo);
     resumen.fallidos++;
     this.logger.error(`[emails] ${quien}: fallido, ${r.codigo} (intento ${mail.intentos})`);
   }
@@ -233,4 +256,11 @@ const crearEnviadorEmails = (db, { env = process.env, logger = console } = {}) =
   });
 };
 
-module.exports = { EnviadorEmails, crearEnviadorEmails, INTENTOS_MAX, ESPERAS_MIN, PRIORIDAD };
+module.exports = {
+  EnviadorEmails,
+  crearEnviadorEmails,
+  INTENTOS_MAX,
+  ESPERAS_MIN,
+  PRIORIDAD,
+  UMBRAL_CUOTA_DIARIA,
+};
