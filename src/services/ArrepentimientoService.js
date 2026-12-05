@@ -107,7 +107,10 @@ class ArrepentimientoService {
       emails.push({
         tipo: "arrepentimiento_aviso",
         destinatario: this.emailAvisos,
-        datos: { codigo, ...datos },
+        // Solo el código y el pedido: lo que escribió la clienta (nombre, email,
+        // teléfono, motivo) no va en un mail firmado con el dominio de la tienda.
+        // La dueña lo ve en el panel, con su sesión.
+        datos: { codigo, pedidoNumero: datos.pedidoNumero },
       });
     }
 

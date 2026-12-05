@@ -1,0 +1,312 @@
+/**
+ * Plantillas de los mails de la tienda (t11).
+ *
+ * Reglas de seguridad, del diseño aprobado por el mentor (02/12):
+ * - El asunto es fijo por tipo: nunca lleva datos, así no hay `\r\n` posible.
+ * - Al mail de la dueña no va nada escrito por la clienta: número, total, código y
+ *   un enlace fijo al panel. Lo demás lo ve en el panel, con su sesión.
+ * - Al de la clienta, el saludo lleva su nombre solo si son letras, espacios,
+ *   apóstrofo y guion; si no, un saludo genérico. Las notas, nunca. Un nombre
+ *   como "Tu pago fue rechazado, reingresá en http://…" saldría firmado con DKIM
+ *   de la tienda: escapar el HTML no lo frena.
+ * - Todo dato se escapa en el HTML, y los formatos conocidos (número de pedido,
+ *   código, importes) se validan: si no tienen la forma esperada, la plantilla
+ *   lanza y el mail queda `fallido` en vez de salir con datos raros.
+ * - Los enlaces van solo a URL_WEB con rutas fijas.
+ */
+
+/** Número de pedido: VEL- y seis caracteres del alfabeto de la tienda. */
+const NUMERO_PEDIDO = /^VEL-[23456789A-HJKMNP-Z]{6}$/;
+
+/** Código de trámite de arrepentimiento: ARR- y seis caracteres del mismo alfabeto. */
+const CODIGO_ARREPENTIMIENTO = /^ARR-[23456789A-HJKMNP-Z]{6}$/;
+
+/** Importe del contrato: hasta diez dígitos, punto y dos decimales. */
+const IMPORTE = /^\d{1,10}\.\d{2}$/;
+
+/** Nombre que se puede usar en el saludo: letras, espacios, apóstrofo y guion. */
+const NOMBRE_SEGURO = /^[\p{L}][\p{L} '-]{0,59}$/u;
+
+/** Seguimiento del correo: letras, números y guiones (lo carga la dueña). */
+const SEGUIMIENTO = /^[A-Za-z0-9-]{4,40}$/;
+
+/** Zona horaria de las fechas que ve la clienta. */
+const ZONA = "America/Argentina/Buenos_Aires";
+
+/**
+ * @description Error de una plantilla: los datos guardados no tienen la forma
+ * esperada. El enviador lo marca `fallido` con el código, sin reintentar.
+ */
+class ErrorPlantilla extends Error {
+  /**
+   * @description Instancia el error.
+   * @param {string} codigo - Código corto, sin datos (va a ultimo_error).
+   */
+  constructor(codigo) {
+    super(codigo);
+    this.name = "ErrorPlantilla";
+    this.codigo = codigo;
+  }
+}
+
+/**
+ * @description Escapa un texto para insertarlo en HTML.
+ * @param {*} valor - Texto.
+ * @returns {string} Texto escapado.
+ */
+const escapar = (valor) =>
+  String(valor)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
+/**
+ * @description Exige que un valor cumpla un formato.
+ * @param {*} valor - Valor a verificar.
+ * @param {RegExp} formato - Formato esperado.
+ * @param {string} codigo - Código del error si no cumple.
+ * @returns {string} El valor, si cumple.
+ * @throws {ErrorPlantilla} Si no cumple.
+ */
+const exigir = (valor, formato, codigo) => {
+  if (typeof valor !== "string" || !formato.test(valor)) throw new ErrorPlantilla(codigo);
+  return valor;
+};
+
+/**
+ * @description Formatea un importe del contrato en pesos: "12345.50" → "$ 12.345,50".
+ * @param {*} valor - Importe en texto.
+ * @returns {string} Importe formateado.
+ * @throws {ErrorPlantilla} Si no es un importe.
+ */
+const pesos = (valor) => {
+  const [entero, decimales] = exigir(valor, IMPORTE, "IMPORTE_INVALIDO").split(".");
+  const conMiles = entero.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return decimales === "00" ? `$ ${conMiles}` : `$ ${conMiles},${decimales}`;
+};
+
+/**
+ * @description Formatea una fecha ISO en hora de Argentina: "05/12/2026 14:30".
+ * @param {*} iso - Fecha en ISO 8601.
+ * @returns {string|null} Fecha formateada, o null si no es válida.
+ */
+const fechaHora = (iso) => {
+  const fecha = typeof iso === "string" ? new Date(iso) : null;
+  if (!fecha || Number.isNaN(fecha.getTime())) return null;
+  return new Intl.DateTimeFormat("es-AR", {
+    timeZone: ZONA,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })
+    .format(fecha)
+    .replace(",", "");
+};
+
+/**
+ * @description Saludo para la clienta: con su nombre solo si es un nombre.
+ * @param {*} nombre - Nombre guardado en el pedido.
+ * @returns {string} "Hola, Ana:" o "Hola:". Sin escapar: el nombre ya es seguro.
+ */
+const saludo = (nombre) => {
+  const limpio = typeof nombre === "string" ? nombre.trim().replace(/\s+/g, " ") : "";
+  return NOMBRE_SEGURO.test(limpio) ? `Hola, ${limpio}:` : "Hola:";
+};
+
+/**
+ * @description Arma el mail en HTML y en texto a partir de párrafos. Cada párrafo
+ * se escapa acá: las plantillas pasan texto plano, nunca HTML.
+ * @param {string} asunto - Asunto fijo.
+ * @param {string[]} parrafos - Párrafos en texto plano.
+ * @param {{texto: string, url: string}|null} [enlace] - Un enlace fijo, opcional.
+ * @returns {{asunto: string, html: string, texto: string}} El mail armado.
+ */
+const armar = (asunto, parrafos, enlace = null) => {
+  const html = [
+    '<div style="font-family: Arial, sans-serif; font-size: 15px; color: #2b2b2b; line-height: 1.5">',
+    ...parrafos.map((p) => `<p>${escapar(p).replaceAll("\n", "<br>")}</p>`),
+    enlace ? `<p><a href="${escapar(enlace.url)}">${escapar(enlace.texto)}</a></p>` : "",
+    '<p style="color: #777; font-size: 13px">Velua · Cosmética natural</p>',
+    "</div>",
+  ].join("\n");
+  const texto = [
+    ...parrafos,
+    ...(enlace ? [`${enlace.texto}: ${enlace.url}`] : []),
+    "Velua · Cosmética natural",
+  ].join("\n\n");
+  return { asunto, html, texto };
+};
+
+/** Cómo sigue el pedido según el medio de pago, en el mail de pedido recibido. */
+const SIGUIENTE_PASO = Object.freeze({
+  mercadopago: "Cuando Mercado Pago acredite el pago, te avisamos por este medio.",
+  transferencia:
+    "Cuando confirmemos tu transferencia, te avisamos por este medio. Hacé una transferencia por cada pedido.",
+});
+
+/**
+ * Una función por tipo de mail. Reciben los datos guardados en la cola y el
+ * contexto (urlWeb y responderA), y devuelven { asunto, html, texto }.
+ */
+const PLANTILLAS = Object.freeze({
+  /**
+   * @description La clienta hizo un pedido.
+   * @param {Object} d - Datos guardados.
+   * @returns {{asunto: string, html: string, texto: string}} Mail.
+   */
+  pedido_recibido: (d) => {
+    const numero = exigir(d.numero, NUMERO_PEDIDO, "NUMERO_INVALIDO");
+    const items = Array.isArray(d.items) ? d.items : [];
+    const lineas = items.map((i) => {
+      const cantidad = Number.isSafeInteger(i?.cantidad) && i.cantidad > 0 ? i.cantidad : null;
+      if (!cantidad) throw new ErrorPlantilla("ITEM_INVALIDO");
+      const variante = i.variante ? ` (${String(i.variante).slice(0, 80)})` : "";
+      return `${cantidad} × ${String(i.producto ?? "").slice(0, 120)}${variante}: ${pesos(i.subtotal)}`;
+    });
+    const total = pesos(d.totales?.total);
+    const vence = d.medioPago === "transferencia" ? fechaHora(d.expiraEn) : null;
+    return armar("Recibimos tu pedido", [
+      saludo(d.nombre),
+      `Recibimos tu pedido ${numero}.`,
+      ...(lineas.length > 0 ? [lineas.join("\n")] : []),
+      `Total: ${total}`,
+      SIGUIENTE_PASO[d.medioPago] ?? "Te avisamos por este medio cuando se confirme el pago.",
+      ...(vence ? [`Tenés tiempo de pagar hasta el ${vence}.`] : []),
+    ]);
+  },
+
+  /**
+   * @description Se confirmó el pago.
+   * @param {Object} d - Datos guardados.
+   * @returns {{asunto: string, html: string, texto: string}} Mail.
+   */
+  pago_confirmado: (d) =>
+    armar("Confirmamos tu pago", [
+      saludo(d.nombre),
+      `Confirmamos el pago de tu pedido ${exigir(d.numero, NUMERO_PEDIDO, "NUMERO_INVALIDO")} por ${pesos(d.total)}.`,
+      "Ya lo estamos preparando. Te avisamos cuando esté en camino o listo para retirar.",
+    ]),
+
+  /**
+   * @description El pago no se aprobó.
+   * @param {Object} d - Datos guardados.
+   * @returns {{asunto: string, html: string, texto: string}} Mail.
+   */
+  pago_rechazado: (d) => {
+    const vence = fechaHora(d.expiraEn);
+    return armar("Tu pago no se aprobó", [
+      saludo(d.nombre),
+      `El pago de tu pedido ${exigir(d.numero, NUMERO_PEDIDO, "NUMERO_INVALIDO")} no se aprobó.`,
+      vence
+        ? `Si querés, podés intentarlo de nuevo hasta el ${vence}.`
+        : "Si querés, podés hacer el pedido de nuevo.",
+    ]);
+  },
+
+  /**
+   * @description Se canceló el pedido.
+   * @param {Object} d - Datos guardados.
+   * @param {{responderA: string|null}} ctx - Contexto.
+   * @returns {{asunto: string, html: string, texto: string}} Mail.
+   */
+  pedido_cancelado: (d, ctx) =>
+    armar("Tu pedido se canceló", [
+      saludo(d.nombre),
+      d.motivo === "vencimiento"
+        ? `Tu pedido ${exigir(d.numero, NUMERO_PEDIDO, "NUMERO_INVALIDO")} se canceló porque venció el plazo para pagarlo.`
+        : `Tu pedido ${exigir(d.numero, NUMERO_PEDIDO, "NUMERO_INVALIDO")} se canceló.`,
+      // Sin una casilla que reciba respuestas, invitar a responder sería un callejón sin salida.
+      ...(ctx.responderA ? ["Si tenés alguna duda, respondé este mail."] : []),
+    ]),
+
+  /**
+   * @description El pedido salió o está listo para retirar.
+   * @param {Object} d - Datos guardados.
+   * @returns {{asunto: string, html: string, texto: string}} Mail.
+   */
+  pedido_enviado: (d) => {
+    const numero = exigir(d.numero, NUMERO_PEDIDO, "NUMERO_INVALIDO");
+    const seguimiento =
+      typeof d.seguimiento === "string" && SEGUIMIENTO.test(d.seguimiento) ? d.seguimiento : null;
+    if (d.metodoEntrega === "retiro") {
+      return armar("Tu pedido está listo", [
+        saludo(d.nombre),
+        `Tu pedido ${numero} está listo para retirar.`,
+      ]);
+    }
+    return armar("Tu pedido está en camino", [
+      saludo(d.nombre),
+      `Tu pedido ${numero} está en camino.`,
+      ...(seguimiento ? [`Número de seguimiento: ${seguimiento}`] : []),
+    ]);
+  },
+
+  /**
+   * @description La clienta pidió arrepentirse de la compra: va el código del
+   * trámite (Disposición 954/2025, art. 5).
+   * @param {Object} d - Datos guardados.
+   * @returns {{asunto: string, html: string, texto: string}} Mail.
+   */
+  arrepentimiento_recibido: (d) => {
+    const codigo = exigir(d.codigo, CODIGO_ARREPENTIMIENTO, "CODIGO_INVALIDO");
+    const pedido =
+      typeof d.pedidoNumero === "string" && NUMERO_PEDIDO.test(d.pedidoNumero)
+        ? d.pedidoNumero
+        : null;
+    return armar("Recibimos tu solicitud de arrepentimiento", [
+      saludo(d.nombre),
+      pedido
+        ? `Recibimos tu solicitud de arrepentimiento del pedido ${pedido}.`
+        : "Recibimos tu solicitud de arrepentimiento.",
+      `Tu código de trámite es ${codigo}. Guardalo: lo vas a necesitar para seguir el trámite.`,
+    ]);
+  },
+
+  /**
+   * @description Aviso a la dueña de una solicitud de arrepentimiento. Sin datos
+   * de la clienta: los ve en el panel.
+   * @param {Object} d - Datos guardados.
+   * @param {{urlWeb: string}} ctx - Contexto.
+   * @returns {{asunto: string, html: string, texto: string}} Mail.
+   */
+  arrepentimiento_aviso: (d, ctx) => {
+    const codigo = exigir(d.codigo, CODIGO_ARREPENTIMIENTO, "CODIGO_INVALIDO");
+    const pedido =
+      typeof d.pedidoNumero === "string" && NUMERO_PEDIDO.test(d.pedidoNumero)
+        ? d.pedidoNumero
+        : null;
+    return armar(
+      "Nueva solicitud de arrepentimiento",
+      [
+        `Entró una solicitud de arrepentimiento, código ${codigo}.`,
+        pedido ? `Pedido informado: ${pedido}.` : "No informó número de pedido.",
+        "El código se le manda a la clienta automáticamente. Los datos de contacto están en el panel.",
+      ],
+      { texto: "Abrir el panel", url: `${ctx.urlWeb}/admin` }
+    );
+  },
+});
+
+/**
+ * @description Arma un mail de la cola.
+ * @param {string} tipo - Tipo de mail.
+ * @param {Object} datos - Datos guardados en la cola.
+ * @param {{urlWeb: string, responderA: string|null}} ctx - Contexto.
+ * @returns {{asunto: string, html: string, texto: string}} Mail armado.
+ * @throws {ErrorPlantilla} TIPO_DESCONOCIDO, o si los datos no tienen la forma esperada.
+ */
+const armarMail = (tipo, datos, ctx) => {
+  if (!Object.hasOwn(PLANTILLAS, tipo)) throw new ErrorPlantilla("TIPO_DESCONOCIDO");
+  if (datos === null || typeof datos !== "object") throw new ErrorPlantilla("DATOS_INVALIDOS");
+  return PLANTILLAS[tipo](datos, ctx);
+};
+
+/** Tipos que conoce el enviador. */
+const TIPOS = Object.freeze(Object.keys(PLANTILLAS));
+
+module.exports = { armarMail, ErrorPlantilla, TIPOS, escapar, saludo, pesos };

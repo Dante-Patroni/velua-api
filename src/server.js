@@ -1,6 +1,7 @@
 const app = require("./app");
 const db = require("./models");
 const { crearVencimientoReservas } = require("./jobs/vencimientoReservas");
+const { crearEnviadorEmails } = require("./jobs/enviadorEmails");
 const {
   avisarSiEstaDeshabilitada,
   avisarSiEstaDeshabilitadaEnPanel,
@@ -30,6 +31,8 @@ const iniciar = async () => {
 
     // Recién con la base confirmada: el job la usa en su primera vuelta
     crearVencimientoReservas(db).iniciar();
+    // Sin configuración válida no se arma: avisa por qué y los mails esperan en la cola.
+    crearEnviadorEmails(db)?.iniciar();
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error("Error fatal al iniciar el servidor:", error.message);

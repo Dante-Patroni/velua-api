@@ -69,19 +69,18 @@ describe("ArrepentimientoService.registrar", () => {
     });
   });
 
-  it("le avisa a la dueña con todos los datos", async () => {
+  it("le avisa a la dueña solo con el código y el pedido: nada escrito por la clienta", async () => {
     const { servicio, repositorio } = crear();
 
     await servicio.registrar(ENTRADA);
 
     const [, emails] = repositorio.registrar.mock.calls[0];
-    expect(emails[1]).toEqual(
-      expect.objectContaining({
-        tipo: "arrepentimiento_aviso",
-        destinatario: "duena@velua.test",
-        datos: expect.objectContaining({ codigo: "ARR-K7Q2XM", email: "valentina@ejemplo.test" }),
-      })
-    );
+    // toEqual exacto: un campo de más (nombre, email, teléfono, motivo) lo rompe.
+    expect(emails[1]).toEqual({
+      tipo: "arrepentimiento_aviso",
+      destinatario: "duena@velua.test",
+      datos: { codigo: "ARR-K7Q2XM", pedidoNumero: "VEL-TV89DE" },
+    });
   });
 
   it("sin email de avisos configurado, encola solo el de la clienta", async () => {
