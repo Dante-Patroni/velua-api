@@ -108,6 +108,13 @@ jobs:
       - name: Guarda del sql_mode con MySQL real
         run: node scripts/probar-sql-mode.js
 
+      # Con la hora de Argentina: el CI corre en UTC, y así se vería el corrimiento
+      # de tres horas que tuvo tomarLote (un Date en una consulta cruda).
+      - name: Enviador de mails con MySQL real
+        run: node scripts/probar-enviador.js
+        env:
+          TZ: America/Argentina/Buenos_Aires
+
       - name: Mostrar logs del servidor si falló
         if: failure()
         run: cat server.log
