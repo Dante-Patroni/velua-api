@@ -66,7 +66,9 @@ las 24 horas de Resend.
 El código de arrepentimiento tiene plazo legal (24 horas, Disposición 954/2025,
 art. 5) y la cuota del plan es compartida. El aviso de pago para revisar puede
 significar plata para devolver, no se dispara desde afuera sin pagos reales y sale
-una vez por motivo. El aviso de arrepentimiento a la dueña va con prioridad
+una vez por motivo. **Si algún día se agrega una revisión que se pueda disparar
+desde un formulario público, ese tipo sale de `PRIORIDAD`** (mentor, #108). El
+aviso de arrepentimiento a la dueña va con prioridad
 normal: el formulario es público y cada solicitud encola dos mails; con los dos
 primero, cada solicitud falsa les quitaría a los pedidos el doble de cuota.
 

@@ -74,17 +74,47 @@ describe("encolarParaClienta", () => {
 });
 
 describe("dos puertas, una por destinatario", () => {
-  test("nadie en src llama a encolarEmail salvo mailsClienta.js y mailsDuena.js", () => {
-    // Un encolado directo con un pedido sin email rompería la transacción entera
-    // (destinatario es NOT NULL): la venta del panel no se podría cobrar ni cancelar.
-    // Y un aviso a la dueña por otro camino podría salir a otra dirección o con
-    // datos de la clienta.
-    const PUERTAS = ["mailsClienta.js", "mailsDuena.js"];
-    const directos = archivosJs(SRC)
-      .filter((ruta) => !PUERTAS.includes(path.basename(ruta)))
-      .filter((ruta) => /\.\s*encolarEmail\b/.test(fs.readFileSync(ruta, "utf8")))
-      .map((ruta) => path.relative(SRC, ruta));
+  // Un encolado directo con un pedido sin email rompería la transacción entera
+  // (destinatario es NOT NULL): la venta del panel no se podría cobrar ni cancelar.
+  // Y un aviso a la dueña por otro camino podría salir a otra dirección o con
+  // datos de la clienta. Estos tests vigilan que no haya un tercer camino.
 
-    expect(directos).toEqual([]);
+  /**
+   * @description Archivos de src que mencionan un nombre, fuera de los permitidos.
+   * @param {RegExp} patron - Qué buscar.
+   * @param {string[]} permitidos - Rutas relativas a src que sí pueden.
+   * @returns {string[]} Rutas relativas a src que lo mencionan sin permiso.
+   */
+  const fueraDe = (patron, permitidos) =>
+    archivosJs(SRC)
+      .map((ruta) => path.relative(SRC, ruta).split(path.sep).join("/"))
+      .filter((rel) => !permitidos.includes(rel))
+      .filter((rel) => patron.test(fs.readFileSync(path.join(SRC, rel), "utf8")));
+
+  test("solo las dos puertas usan encolarEmail (además de su definición en el repositorio)", () => {
+    // Cualquier mención cuenta, no solo tx.encolarEmail(...): también una
+    // desestructuración como `const { encolarEmail } = tx`.
+    expect(
+      fueraDe(/\bencolarEmail\b/, [
+        "services/mailsClienta.js",
+        "services/mailsDuena.js",
+        "repositories/PedidoRepository.js",
+        "repositories/sequelize/SequelizePedidoRepository.js",
+      ])
+    ).toEqual([]);
+  });
+
+  test("nadie escribe la tabla de mails por su cuenta: EmailPendiente solo en su modelo y tres repositorios", () => {
+    // El otro camino para esquivar las puertas es crear la fila a mano. Los tres
+    // repositorios: el de pedidos (encolarEmail), el de arrepentimientos (recibe
+    // los mails ya armados, el aviso por avisoParaDuena) y el del enviador.
+    expect(
+      fueraDe(/\bEmailPendiente\b/, [
+        "models/emailPendiente.js",
+        "repositories/sequelize/SequelizePedidoRepository.js",
+        "repositories/sequelize/SequelizeArrepentimientoRepository.js",
+        "repositories/sequelize/SequelizeEmailRepository.js",
+      ])
+    ).toEqual([]);
   });
 });

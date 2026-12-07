@@ -18,6 +18,9 @@ const AVISO = Object.freeze({
   datos: { numero: "VEL-TV89DE", total: "8075.00", medioPago: "mercadopago" },
 });
 
+// Los tests estructurales de las dos puertas (nadie más usa encolarEmail ni
+// escribe EmailPendiente) están en tests/services/mailsClienta.test.js.
+
 describe("TIPOS_DUENA", () => {
   test("es una lista cerrada y cada tipo tiene plantilla", () => {
     expect(Object.isFrozen(TIPOS_DUENA)).toBe(true);
