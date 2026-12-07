@@ -6,7 +6,7 @@ const { esTipoDuena } = require("./mailsDuena");
  * Las ventas del panel pueden no tener email (venta en persona). Sin destinatario,
  * no se encola nada y la operación sigue: el pedido se crea, el pago se confirma,
  * el pedido se despacha o se cancela igual. Si se intentara encolar, la fila de
- * emails_pendientes (destinatario NOT NULL) haría fallar toda la transacción.
+ * bandeja de salida (destinatario NOT NULL) haría fallar toda la transacción.
  *
  * Es la única puerta para encolar mails a la clienta: los servicios no llaman a
  * tx.encolarEmail directamente (lo verifica tests/services/mailsClienta.test.js).

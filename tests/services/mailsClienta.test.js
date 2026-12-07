@@ -82,13 +82,14 @@ describe("dos puertas, una por destinatario", () => {
   /**
    * @description Archivos de src que mencionan un nombre, fuera de los permitidos.
    * @param {RegExp} patron - Qué buscar.
-   * @param {string[]} permitidos - Rutas relativas a src que sí pueden.
+   * @param {string[]} permitidos - Rutas relativas a src que sí pueden. Una que
+   *   termina en "/" permite toda la carpeta.
    * @returns {string[]} Rutas relativas a src que lo mencionan sin permiso.
    */
   const fueraDe = (patron, permitidos) =>
     archivosJs(SRC)
       .map((ruta) => path.relative(SRC, ruta).split(path.sep).join("/"))
-      .filter((rel) => !permitidos.includes(rel))
+      .filter((rel) => !permitidos.some((p) => (p.endsWith("/") ? rel.startsWith(p) : rel === p)))
       .filter((rel) => patron.test(fs.readFileSync(path.join(SRC, rel), "utf8")));
 
   test("solo las dos puertas usan encolarEmail (además de su definición en el repositorio)", () => {
@@ -114,6 +115,21 @@ describe("dos puertas, una por destinatario", () => {
         "repositories/sequelize/SequelizePedidoRepository.js",
         "repositories/sequelize/SequelizeArrepentimientoRepository.js",
         "repositories/sequelize/SequelizeEmailRepository.js",
+      ])
+    ).toEqual([]);
+  });
+
+  test("nadie toca la tabla con SQL crudo: emails_pendientes solo donde corresponde", () => {
+    // El tercer camino (mentor, #108): sequelize.query("INSERT INTO emails_pendientes …")
+    // no menciona ni encolarEmail ni EmailPendiente. Las migraciones van enteras:
+    // no son código que corra en un request. Sin distinguir mayúsculas, porque SQL
+    // tampoco distingue. Límite conocido: un nombre armado por partes no se ve.
+    expect(
+      fueraDe(/\bemails_pendientes\b/i, [
+        "migrations/",
+        "models/emailPendiente.js",
+        "repositories/sequelize/SequelizeEmailRepository.js",
+        "seeders/20261004000001-pedidos-de-prueba.js",
       ])
     ).toEqual([]);
   });
