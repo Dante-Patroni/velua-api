@@ -19,7 +19,8 @@ const crear = ({ existe = async () => false, emailAvisos = "duena@velua.test", c
   };
   const lista = codigos ? [...codigos] : null;
   const generar = jest.fn(() => (lista ? lista.shift() : "ARR-K7Q2XM"));
-  const servicio = new ArrepentimientoService(repositorio, { emailAvisos }, generar);
+  const env = emailAvisos === null ? {} : { EMAIL_AVISOS: emailAvisos };
+  const servicio = new ArrepentimientoService(repositorio, { env }, generar);
   return { servicio, repositorio, generar };
 };
 
@@ -91,6 +92,21 @@ describe("ArrepentimientoService.registrar", () => {
     expect(repositorio.registrar.mock.calls[0][1]).toHaveLength(1);
   });
 
+  it("si EMAIL_AVISOS es el remitente, que no recibe correo, tampoco hay aviso", async () => {
+    const repositorio = {
+      existeCodigo: jest.fn(async () => false),
+      registrar: jest.fn(async (a) => ({ ...a, id: 1, creadoEn: CREADO })),
+    };
+    const env = { EMAIL_AVISOS: "avisos@velua.test", EMAIL_REMITENTE: "Avisos@Velua.test" };
+    const servicio = new ArrepentimientoService(repositorio, { env }, () => "ARR-K7Q2XM");
+
+    await servicio.registrar(ENTRADA);
+
+    expect(repositorio.registrar.mock.calls[0][1].map((e) => e.tipo)).toEqual([
+      "arrepentimiento_recibido",
+    ]);
+  });
+
   it("si el código ya existe, genera otro", async () => {
     const { servicio, repositorio } = crear({
       codigos: ["ARR-AAAAAA", "ARR-BBBBBB"],
@@ -137,7 +153,7 @@ describe("ArrepentimientoService.listar", () => {
   const conRepo = () => {
     const repositorio = { listar: jest.fn(async () => ({ filas: [FILA], total: 1 })) };
     return {
-      servicio: new ArrepentimientoService(repositorio, { emailAvisos: null }),
+      servicio: new ArrepentimientoService(repositorio, { env: {} }),
       repositorio,
     };
   };

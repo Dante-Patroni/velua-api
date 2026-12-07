@@ -1107,3 +1107,98 @@ describe("la tienda no cambia con el núcleo compartido", () => {
     expect(repo.transaccion).not.toHaveBeenCalled();
   });
 });
+
+describe("aviso a la dueña de un pedido por transferencia (t11 parte 2a)", () => {
+  let antes;
+  beforeEach(() => {
+    antes = process.env.EMAIL_AVISOS;
+    process.env.EMAIL_AVISOS = "duena@velua.test";
+  });
+  afterEach(() => {
+    if (antes === undefined) delete process.env.EMAIL_AVISOS;
+    else process.env.EMAIL_AVISOS = antes;
+  });
+
+  const avisos = (repo) => repo.estado.emails.filter((e) => e.destinatario === "duena@velua.test");
+
+  it("un pedido de la tienda por transferencia le avisa, en la misma transacción", async () => {
+    const repo = crearRepositorio();
+
+    const { numero } = await servicioCon(repo).crearPedido(entrada({ medioPago: "transferencia" }));
+    const { id: pedidoId, total } = repo.estado.pedidos[0];
+
+    expect(repo.estado.emails.map((e) => e.tipo)).toEqual([
+      "pedido_recibido",
+      "aviso_pedido_transferencia",
+    ]);
+    expect(avisos(repo)).toEqual([
+      {
+        pedidoId,
+        tipo: "aviso_pedido_transferencia",
+        destinatario: "duena@velua.test",
+        datos: { numero, total, medioPago: "transferencia" },
+      },
+    ]);
+  });
+
+  it("el aviso no lleva nada de la clienta", async () => {
+    const repo = crearRepositorio();
+
+    await servicioCon(repo).crearPedido(entrada({ medioPago: "transferencia" }));
+
+    const aviso = JSON.stringify(avisos(repo));
+    for (const dato of ["Lucía", "lucia@", "358 412", "Colón", "Córdoba"]) {
+      expect(aviso).not.toContain(dato);
+    }
+  });
+
+  it("un pedido con Mercado Pago no le avisa al crearse (le avisa el pago aprobado)", async () => {
+    const repo = crearRepositorio();
+
+    await servicioCon(repo).crearPedido(entrada({ medioPago: "mercadopago" }));
+
+    expect(avisos(repo)).toEqual([]);
+  });
+
+  it("si el aviso no se puede encolar, el pedido no se crea", async () => {
+    const repo = crearRepositorio();
+    repo.tx.encolarEmail.mockImplementation(async (e) => {
+      if (e.tipo === "aviso_pedido_transferencia") throw new Error("ERROR_DE_BASE");
+      repo.estado.emails.push(e);
+    });
+
+    await expect(
+      servicioCon(repo).crearPedido(entrada({ medioPago: "transferencia" }))
+    ).rejects.toThrow("ERROR_DE_BASE");
+    expect(repo.estado.pedidos).toEqual([]);
+    expect(repo.estado.emails).toEqual([]);
+  });
+
+  it("la venta por transferencia que carga ella en el panel no le avisa", async () => {
+    const repo = crearRepositorio();
+    const servicio = new CheckoutService(
+      repo,
+      {
+        descuentoEfectivo: 10,
+        descuentoTransferencia: 10,
+        mediosDisponibles: { efectivo: true, transferencia: true },
+      },
+      () => AHORA
+    );
+
+    const r = await servicio.registrarVentaDelPanel(
+      {
+        items: [{ varianteId: 1, cantidad: 2 }],
+        cliente: { nombre: "Ana Gómez", telefono: "358 400-1122" },
+        entrega: { metodo: "en_mano" },
+        medioPago: "transferencia",
+        totalEsperado: "15300.00",
+      },
+      { usuarioId: 1, claveVenta: "3f1c2a9e-5b7d-4e8a-9c21-7d4e5f6a8b90" }
+    );
+
+    expect(r.creada).toBe(true);
+    expect(r.venta.medioPago).toBe("transferencia");
+    expect(avisos(repo)).toEqual([]);
+  });
+});

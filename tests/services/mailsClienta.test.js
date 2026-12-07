@@ -49,6 +49,21 @@ describe("encolarParaClienta", () => {
     expect(tx.encolarEmail).toHaveBeenCalledWith(mail);
   });
 
+  test.each([
+    "arrepentimiento_aviso",
+    "aviso_pago_aprobado",
+    "aviso_pedido_transferencia",
+    "aviso_transferencia_informada",
+    "aviso_revision_pago",
+  ])("rechaza el tipo %s, que es de la dueña, sin encolar nada", async (tipo) => {
+    const tx = { encolarEmail: jest.fn() };
+
+    await expect(
+      encolarParaClienta(tx, { ...MAIL("valentina@ejemplo.test"), tipo })
+    ).rejects.toThrow("TIPO_DE_LA_DUENA");
+    expect(tx.encolarEmail).not.toHaveBeenCalled();
+  });
+
   test("si encolar falla, el error sube para que la transacción vuelva atrás", async () => {
     const tx = { encolarEmail: jest.fn().mockRejectedValue(new Error("ERROR_DE_BASE")) };
 
@@ -58,12 +73,15 @@ describe("encolarParaClienta", () => {
   });
 });
 
-describe("una sola puerta para los mails a la clienta", () => {
-  test("nadie en src llama a encolarEmail salvo mailsClienta.js", () => {
+describe("dos puertas, una por destinatario", () => {
+  test("nadie en src llama a encolarEmail salvo mailsClienta.js y mailsDuena.js", () => {
     // Un encolado directo con un pedido sin email rompería la transacción entera
     // (destinatario es NOT NULL): la venta del panel no se podría cobrar ni cancelar.
+    // Y un aviso a la dueña por otro camino podría salir a otra dirección o con
+    // datos de la clienta.
+    const PUERTAS = ["mailsClienta.js", "mailsDuena.js"];
     const directos = archivosJs(SRC)
-      .filter((ruta) => path.basename(ruta) !== "mailsClienta.js")
+      .filter((ruta) => !PUERTAS.includes(path.basename(ruta)))
       .filter((ruta) => /\.\s*encolarEmail\b/.test(fs.readFileSync(ruta, "utf8")))
       .map((ruta) => path.relative(SRC, ruta));
 

@@ -4,8 +4,33 @@ const {
   validarTransicion,
 } = require("./transicionesPedido");
 const { encolarParaClienta } = require("./mailsClienta");
+const { encolarParaDuena } = require("./mailsDuena");
 const { normalizarOperacion } = require("../utils/operacionBanco");
 const { aCentavos, aImporte } = require("../utils/dinero");
+
+/**
+ * @description Indica si un cambio se le avisa a la dueña: todo lo que no hizo
+ * ella desde el panel. Se excluye lo conocido en vez de listar los orígenes que
+ * avisan: un origen nuevo avisa de más antes que quedarse callado (mentor, 06/12).
+ * @param {string} origen - Origen del evento.
+ * @returns {boolean} true si hay que avisarle.
+ */
+const seLeAvisa = (origen) => origen !== "panel";
+
+/**
+ * @description Encola el aviso de pago para revisar, con lo mínimo: número,
+ * total y la causa. El detalle (pagos, motivo) está en el historial del panel.
+ * @param {Object} tx - Repositorio transaccional.
+ * @param {Object} pedido - Pedido bloqueado.
+ * @param {"cobro_duplicado"|"pago_sobre_cancelado"|"pago_en_duda"|"revision"} causa - Por qué.
+ * @returns {Promise<boolean>} true si lo encoló.
+ */
+const avisarRevision = (tx, pedido, causa) =>
+  encolarParaDuena(tx, {
+    pedidoId: pedido.id,
+    tipo: "aviso_revision_pago",
+    datos: { numero: pedido.numero, total: pedido.total, causa },
+  });
 
 /** Resultados del procesador que mueven el estado de pago. */
 const RESULTADOS_PAGO = Object.freeze(["aprobado", "rechazado"]);
@@ -321,13 +346,16 @@ class PedidoEstadoService {
    * - PAGO_DUPLICADO: un pago aprobado distinto del que ya aprobó el pedido. Se
    *   anota con los dos ids; no se vuelve a aprobar.
    *
+   * Las dos anotaciones le avisan a la dueña (hay plata para devolver) y son
+   * idempotentes: el mismo pago repetido no anota ni avisa de nuevo.
+   *
    * @param {number} pedidoId - Id del pedido.
    * @param {Object} pago - Resultado del procesador.
    * @param {"aprobado"|"rechazado"} pago.estado - Resultado.
    * @param {string} pago.pagoId - Id del pago en el procesador.
    * @param {string|null} [pago.metodo] - Medio usado, por ejemplo "visa".
    * @param {string} [pago.origen] - Quién lo registra, para la bitácora: "webhook"
-   * (por defecto) o "job" (reconciliación).
+   * (por defecto), "job" (reconciliación) o "cliente" (al pedir un link nuevo).
    * @returns {Promise<{cambiado: boolean, numero?: string, motivo?: string}>}
    *   cambiado en true si movió el estado; si no, el motivo.
    * @throws {Error} Si el estado no es aprobado ni rechazado: error de programación.
@@ -353,14 +381,20 @@ class PedidoEstadoService {
           pedido.mpPaymentId &&
           String(pedido.mpPaymentId) !== String(pagoId);
         if (otroPago) {
-          await tx.registrarEvento({
-            pedidoId: pedido.id,
-            campo: "pago",
-            estadoAnterior: pedido.estadoPago,
-            estadoNuevo: pedido.estadoPago,
-            origen,
-            detalle: `Posible cobro duplicado: pago ${pagoId} aprobado y el pedido ya estaba aprobado con el pago ${pedido.mpPaymentId}. Revisar y devolver uno`,
-          });
+          const detalle = `Posible cobro duplicado: pago ${pagoId} aprobado y el pedido ya estaba aprobado con el pago ${pedido.mpPaymentId}. Revisar y devolver uno`;
+          // Decidido con el pedido bloqueado: el mismo aviso repetido no anota ni
+          // avisa de nuevo.
+          if (!(await tx.existeEvento(pedido.id, detalle))) {
+            await tx.registrarEvento({
+              pedidoId: pedido.id,
+              campo: "pago",
+              estadoAnterior: pedido.estadoPago,
+              estadoNuevo: pedido.estadoPago,
+              origen,
+              detalle,
+            });
+            await avisarRevision(tx, pedido, "cobro_duplicado");
+          }
           return { cambiado: false, numero, motivo: "PAGO_DUPLICADO" };
         }
         return { cambiado: false, numero, motivo: "YA_REGISTRADO" };
@@ -372,14 +406,19 @@ class PedidoEstadoService {
         }
         // Plata cobrada sobre un pedido que ya no existe para la tienda: el stock
         // se devolvió y el pedido no se prepara. No se reabre solo; lo decide la dueña.
-        await tx.registrarEvento({
-          pedidoId: pedido.id,
-          campo: "pago",
-          estadoAnterior: pedido.estadoPago,
-          estadoNuevo: pedido.estadoPago,
-          origen,
-          detalle: `Pago ${pagoId} aprobado sobre un pedido ${pedido.estadoPago}: revisar y devolver el dinero`,
-        });
+        // El mismo aviso repetido no anota ni avisa de nuevo.
+        const detalle = `Pago ${pagoId} aprobado sobre un pedido ${pedido.estadoPago}: revisar y devolver el dinero`;
+        if (!(await tx.existeEvento(pedido.id, detalle))) {
+          await tx.registrarEvento({
+            pedidoId: pedido.id,
+            campo: "pago",
+            estadoAnterior: pedido.estadoPago,
+            estadoNuevo: pedido.estadoPago,
+            origen,
+            detalle,
+          });
+          await avisarRevision(tx, pedido, "pago_sobre_cancelado");
+        }
         return { cambiado: false, numero, motivo: "REQUIERE_REVISION" };
       }
 
@@ -466,13 +505,14 @@ class PedidoEstadoService {
   /**
    * @description Efectos de toda aprobación de pago, la registre Mercado Pago o la
    * dueña: el pago pasa a aprobado, el pedido deja de vencer, queda el evento y se
-   * encola el mail de pago confirmado. Viven en un solo lugar para que las dos
+   * encola el mail de pago confirmado. Si no aprobó la dueña, se le avisa.
+   * Viven en un solo lugar para que las dos
    * aprobaciones no se comporten distinto con el tiempo. Se llama siempre adentro
    * de una transacción, con el pedido ya bloqueado y validado.
    * @param {Object} tx - Repositorio transaccional.
    * @param {Object} pedido - Pedido bloqueado.
    * @param {Object} aprobacion - Quién aprueba y con qué datos.
-   * @param {string} aprobacion.origen - Origen del evento: webhook, job o panel.
+   * @param {string} aprobacion.origen - Origen del evento: webhook, job, cliente o panel.
    * @param {number} [aprobacion.usuarioId] - Usuario de la sesión, solo desde el panel.
    * @param {string} aprobacion.detalle - Texto del evento.
    * @param {Object} [aprobacion.datosPago] - Datos del procesador (mpPaymentId,
@@ -497,6 +537,14 @@ class PedidoEstadoService {
       destinatario: pedido.clienteEmail,
       datos: { numero: pedido.numero, nombre: pedido.clienteNombre, total: pedido.total },
     });
+    // Solo corre en la transición a aprobado: un webhook repetido no llega acá.
+    if (seLeAvisa(origen)) {
+      await encolarParaDuena(tx, {
+        pedidoId: pedido.id,
+        tipo: "aviso_pago_aprobado",
+        datos: { numero: pedido.numero, total: pedido.total, medioPago: pedido.medioPago },
+      });
+    }
   }
 
   /**
@@ -572,6 +620,14 @@ class PedidoEstadoService {
         origen,
         usuarioId: quien,
       });
+      // Solo el primer aviso llega acá (YA_INFORMADO sale antes, con el pedido bloqueado).
+      if (seLeAvisa(origen)) {
+        await encolarParaDuena(tx, {
+          pedidoId: pedido.id,
+          tipo: "aviso_transferencia_informada",
+          datos: { numero, total: pedido.total, medioPago: pedido.medioPago },
+        });
+      }
 
       return { registrado: true, numero };
     });
@@ -796,19 +852,32 @@ class PedidoEstadoService {
    *
    * Si el pedido todavía vence, deja de vencer: el stock queda apartado hasta que
    * alguien decida, en lugar de liberarse solo. Si ya no vence (por ejemplo, se
-   * aprobó y hubo un cobro duplicado), solo anota el motivo en la bitácora.
+   * aprobó y hubo un cobro duplicado), solo anota el motivo en la bitácora. En
+   * los dos casos le avisa a la dueña.
+   *
+   * Idempotente por motivo: si el mismo motivo ya está anotado, no escribe ni
+   * avisa. Se decide por el evento y no por el vencimiento, porque en un cobro
+   * duplicado el pedido ya no vence (lo aprobó el primer pago) y el aviso igual
+   * tiene que salir.
    *
    * @param {number} pedidoId - Id del pedido.
    * @param {Object} opciones - Datos de la revisión.
    * @param {string} opciones.motivo - Qué hay que revisar, para la bitácora.
    * @returns {Promise<{marcado: boolean, numero?: string, motivo?: string}>}
-   *   marcado en true si lo anotó; si no, el motivo.
+   *   marcado en true si lo anotó; si no, NO_EXISTE o YA_MARCADO.
    */
   async marcarRevision(pedidoId, { motivo }) {
+    const detalle = `Requiere revisión: ${motivo}`;
     const resultado = await this.repositorio.transaccion(async (tx) => {
       const pedido = await tx.bloquearPedido(pedidoId);
       if (!pedido) {
         return { marcado: false, motivo: "NO_EXISTE" };
+      }
+      // Decidido con el pedido bloqueado, no con lo que vio quien llama: dos
+      // pedidos de link simultáneos pasan los dos el control de afuera, pero solo
+      // el primero anota y avisa.
+      if (await tx.existeEvento(pedido.id, detalle)) {
+        return { marcado: false, numero: pedido.numero, motivo: "YA_MARCADO" };
       }
 
       if (pedido.expiraEn && ESTADOS_PAGO_VENCIBLES.includes(pedido.estadoPago)) {
@@ -820,8 +889,9 @@ class PedidoEstadoService {
         estadoAnterior: pedido.estadoPago,
         estadoNuevo: pedido.estadoPago,
         origen: "job",
-        detalle: `Requiere revisión: ${motivo}`,
+        detalle,
       });
+      await avisarRevision(tx, pedido, "revision");
 
       return { marcado: true, numero: pedido.numero };
     });
@@ -881,6 +951,7 @@ class PedidoEstadoService {
         origen,
         detalle: `Requiere revisión de pago, no se prepara hasta resolverla: pago ${pagoId} ${estado}/${detalle} (${motivo})`,
       });
+      await avisarRevision(tx, pedido, "pago_en_duda");
 
       return { marcado: true, numero: pedido.numero };
     });
