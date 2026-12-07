@@ -5,6 +5,7 @@ const { aCentavos } = require("../utils/dinero");
 const { decidirReintentoMP } = require("./decidirReintentoMP");
 const { estaVencido } = require("./PedidoEstadoService");
 const { encolarParaClienta } = require("./mailsClienta");
+const { encolarParaDuena } = require("./mailsDuena");
 const {
   normalizarVenta,
   validarVentaPanel,
@@ -579,6 +580,15 @@ class CheckoutService {
         totales: t,
       },
     });
+    // La dueña tiene que mirar el banco. Las ventas del panel las carga ella: no
+    // se le avisa lo que ya sabe.
+    if (medioPago === "transferencia" && perfil.origenEvento !== "panel") {
+      await encolarParaDuena(tx, {
+        pedidoId: pedido.id,
+        tipo: "aviso_pedido_transferencia",
+        datos: { numero, total: t.total, medioPago },
+      });
+    }
 
     return {
       pedidoId: pedido.id,

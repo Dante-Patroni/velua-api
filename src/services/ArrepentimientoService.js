@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 
 const { ALFABETO } = require("./CheckoutService");
+const { avisoParaDuena } = require("./mailsDuena");
 
 const PREFIJO = "ARR-";
 const LARGO_CODIGO = 6;
@@ -61,16 +62,13 @@ class ArrepentimientoService {
    * @description Instancia el servicio.
    * @param {import("../repositories/ArrepentimientoRepository").ArrepentimientoRepository} arrepentimientoRepository - Repositorio.
    * @param {Object} [config] - Configuración.
-   * @param {string|null} [config.emailAvisos] - A quién avisar de cada solicitud. Por defecto, EMAIL_AVISOS.
+   * @param {Object} [config.env] - Variables de entorno, de donde sale a quién
+   *   avisar (EMAIL_AVISOS, vía mailsDuena). Se inyecta en los tests.
    * @param {() => string} [generar] - Generador de códigos. Se inyecta en los tests.
    */
-  constructor(
-    arrepentimientoRepository,
-    { emailAvisos = process.env.EMAIL_AVISOS } = {},
-    generar = generarCodigo
-  ) {
+  constructor(arrepentimientoRepository, { env = process.env } = {}, generar = generarCodigo) {
     this.repositorio = arrepentimientoRepository;
-    this.emailAvisos = emailAvisos || null;
+    this.env = env;
     this.generar = generar;
   }
 
@@ -103,15 +101,15 @@ class ArrepentimientoService {
         datos: { codigo, nombre: datos.nombre, pedidoNumero: datos.pedidoNumero },
       },
     ];
-    if (this.emailAvisos) {
-      emails.push({
-        tipo: "arrepentimiento_aviso",
-        destinatario: this.emailAvisos,
-        // Solo el código y el pedido: lo que escribió la clienta (nombre, email,
-        // teléfono, motivo) no va en un mail firmado con el dominio de la tienda.
-        // La dueña lo ve en el panel, con su sesión.
-        datos: { codigo, pedidoNumero: datos.pedidoNumero },
-      });
+    // Solo el código y el pedido: lo que escribió la clienta (nombre, email,
+    // teléfono, motivo) no va en un mail firmado con el dominio de la tienda.
+    // La dueña lo ve en el panel, con su sesión. Sin destino configurado, no hay aviso.
+    const aviso = avisoParaDuena(
+      { tipo: "arrepentimiento_aviso", datos: { codigo, pedidoNumero: datos.pedidoNumero } },
+      this.env
+    );
+    if (aviso) {
+      emails.push(aviso);
     }
 
     const creado = await this.repositorio.registrar({ ...datos, codigo }, emails);

@@ -9,6 +9,7 @@ const {
   configTransferenciaEnPanel,
 } = require("./config/transferencia");
 const { avisarSiEstaDeshabilitado, configEfectivo } = require("./config/efectivo");
+const { revisarDestinoAvisos } = require("./services/mailsDuena");
 
 const PORT = process.env.PORT || 3000;
 
@@ -24,6 +25,8 @@ const iniciar = async () => {
     avisarSiEstaDeshabilitada(configTransferencia);
     avisarSiEstaDeshabilitadaEnPanel(configTransferenciaEnPanel);
     avisarSiEstaDeshabilitado(configEfectivo);
+    // Sin destino para los avisos, la tienda vende igual: solo lo deja en el log.
+    revisarDestinoAvisos();
     app.listen(PORT, () => {
       // eslint-disable-next-line no-console
       console.log(`Velua API escuchando en el puerto ${PORT}`);

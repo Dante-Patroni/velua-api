@@ -32,6 +32,9 @@ const crearRepositorio = (pedidos = [pedido()]) => {
       );
     }),
     registrarEvento: jest.fn(async (e) => estado.eventos.push(e)),
+    existeEvento: jest.fn(async (id, detalle) =>
+      estado.eventos.some((e) => e.pedidoId === id && e.detalle === detalle)
+    ),
     actualizarEstados: jest.fn(),
     reponerStock: jest.fn(),
     encolarEmail: jest.fn(),

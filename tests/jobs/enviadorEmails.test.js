@@ -109,10 +109,12 @@ describe("EnviadorEmails.ejecutarVuelta", () => {
     );
   });
 
-  it("el código de arrepentimiento va primero en la prioridad", () => {
-    // Solo el código a la clienta: el aviso a la dueña va con prioridad normal, así
-    // cada solicitud falsa del formulario público no le quita el doble de cuota a los pedidos.
-    expect([...PRIORIDAD]).toEqual(["arrepentimiento_recibido"]);
+  it("van primero el código de arrepentimiento y el aviso de pago para revisar", () => {
+    // El aviso de arrepentimiento a la dueña va con prioridad normal, así cada
+    // solicitud falsa del formulario público no le quita el doble de cuota a los
+    // pedidos. El de pago para revisar no se dispara desde afuera y puede haber
+    // plata para devolver.
+    expect([...PRIORIDAD]).toEqual(["arrepentimiento_recibido", "aviso_revision_pago"]);
   });
 
   it("fuera de producción, el mail va a EMAIL_DESTINO_PRUEBA, nunca a la clienta", async () => {

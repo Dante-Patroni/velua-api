@@ -36,11 +36,15 @@ const INTENTOS_MAX = ESPERAS_MIN.length + 1;
  * checkout no puede dejar sin salir un código de arrepentimiento, que tiene
  * plazo legal (24 h, Disposición 954/2025).
  *
- * Solo el código a la clienta: el formulario de arrepentimiento es público y cada
- * solicitud encola dos mails. Si el aviso a la dueña también fuera primero, cada
- * solicitud falsa le quitaría a los pedidos el doble de cuota.
+ * El aviso de arrepentimiento a la dueña no va primero: el formulario es público
+ * y cada solicitud encola dos mails. Si los dos fueran primero, cada solicitud
+ * falsa le quitaría a los pedidos el doble de cuota.
+ *
+ * El aviso de pago para revisar sí: puede haber dinero para devolver, y no se
+ * puede disparar desde afuera sin pagos reales en Mercado Pago. Además sale una
+ * sola vez por motivo (se decide con el pedido bloqueado).
  */
-const PRIORIDAD = Object.freeze(["arrepentimiento_recibido"]);
+const PRIORIDAD = Object.freeze(["arrepentimiento_recibido", "aviso_revision_pago"]);
 
 /**
  * @description Job que vacía la bandeja de salida de mails (t11).

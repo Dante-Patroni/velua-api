@@ -24,6 +24,7 @@ const armar = (p = pedido()) => {
     actualizarEstados: jest.fn().mockResolvedValue(),
     guardarDatosPago: jest.fn().mockResolvedValue(),
     registrarEvento: jest.fn().mockResolvedValue(),
+    existeEvento: jest.fn().mockResolvedValue(false),
     encolarEmail: jest.fn().mockResolvedValue(),
   };
   const repositorio = { transaccion: jest.fn((trabajo) => trabajo(tx)) };

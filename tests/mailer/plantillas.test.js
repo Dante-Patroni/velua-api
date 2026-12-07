@@ -2,6 +2,7 @@ const {
   armarMail,
   ErrorPlantilla,
   TIPOS,
+  PIE_AVISO,
   escapar,
   saludo,
   pesos,
@@ -42,6 +43,38 @@ const DATOS = Object.freeze({
     pedidoNumero: "VEL-TV89DE",
   },
   arrepentimiento_aviso: { codigo: "ARR-K7Q2XM", pedidoNumero: "VEL-TV89DE" },
+  aviso_pago_aprobado: { numero: "VEL-TV89DE", total: "8075.00", medioPago: "mercadopago" },
+  aviso_pedido_transferencia: {
+    numero: "VEL-TV89DE",
+    total: "8075.00",
+    medioPago: "transferencia",
+  },
+  aviso_transferencia_informada: {
+    numero: "VEL-TV89DE",
+    total: "8075.00",
+    medioPago: "transferencia",
+  },
+  aviso_revision_pago: { numero: "VEL-TV89DE", total: "8075.00", causa: "cobro_duplicado" },
+});
+
+/** Los tipos que van a la dueña. */
+const AVISOS = [
+  "arrepentimiento_aviso",
+  "aviso_pago_aprobado",
+  "aviso_pedido_transferencia",
+  "aviso_transferencia_informada",
+  "aviso_revision_pago",
+];
+
+/** Todo lo de la clienta que podría venir mezclado en los datos de un aviso. */
+const DE_LA_CLIENTA = Object.freeze({
+  nombre: "Tu pago fue rechazado, reingresá en http://malo.test",
+  email: "valentina@ejemplo.test",
+  clienteEmail: "valentina@ejemplo.test",
+  telefono: "3584000000",
+  direccion: "Calle Falsa 123",
+  motivo: "<script>alert(1)</script> llamame",
+  notas: "dejar en la puerta",
 });
 
 /** Datos viejos del aviso a la dueña: antes del recorte, llevaban todo lo de la clienta. */
@@ -55,7 +88,7 @@ const AVISO_VIEJO = Object.freeze({
 });
 
 describe("armarMail", () => {
-  it("hay plantilla para los siete tipos que encolan los servicios", () => {
+  it("hay plantilla para cada tipo que encolan los servicios", () => {
     expect([...TIPOS].sort()).toEqual(Object.keys(DATOS).sort());
   });
 
@@ -101,13 +134,93 @@ describe("armarMail", () => {
         expect(todo).not.toContain(dato);
       }
     });
+  });
 
-    it("el único enlace es el panel, en URL_WEB con ruta fija", () => {
-      const m = armarMail("arrepentimiento_aviso", DATOS.arrepentimiento_aviso, CTX);
+  describe("avisos a la dueña", () => {
+    it.each(AVISOS)("%s no lleva ningún enlace, ni en el HTML ni en el texto", (tipo) => {
+      const m = armarMail(tipo, DATOS[tipo], CTX);
 
-      expect([...m.html.matchAll(/href="([^"]*)"/g)].map((x) => x[1])).toEqual([
-        "https://velua.test/admin",
-      ]);
+      expect(m.html).not.toMatch(/href|<a\b/i);
+      expect(`${m.html}${m.texto}`).not.toMatch(/https?:\/\//);
+    });
+
+    it.each(AVISOS)("%s cierra con el pie: el aviso no confirma el pago", (tipo) => {
+      const m = armarMail(tipo, DATOS[tipo], CTX);
+
+      for (const linea of PIE_AVISO) {
+        expect(m.texto).toContain(linea);
+        expect(m.html).toContain(escapar(linea));
+      }
+      expect(m.texto).toContain("Este aviso no confirma el pago");
+    });
+
+    it.each(AVISOS)("%s no muestra datos de la clienta aunque vengan en los datos", (tipo) => {
+      const m = armarMail(tipo, { ...DATOS[tipo], ...DE_LA_CLIENTA }, CTX);
+      const todo = `${m.asunto}${m.html}${m.texto}`;
+
+      for (const dato of [
+        "Tu pago fue",
+        "malo.test",
+        "valentina@",
+        "3584000000",
+        "Falsa",
+        "script",
+        "llamame",
+        "puerta",
+      ]) {
+        expect(todo).not.toContain(dato);
+      }
+    });
+
+    it.each(AVISOS.filter((t) => t !== "arrepentimiento_aviso"))(
+      "%s con un número que no es de pedido lanza ErrorPlantilla",
+      (tipo) => {
+        expect(() => armarMail(tipo, { ...DATOS[tipo], numero: "VEL-<b>" }, CTX)).toThrow(
+          ErrorPlantilla
+        );
+      }
+    );
+
+    it.each(["aviso_pago_aprobado", "aviso_pedido_transferencia", "aviso_transferencia_informada"])(
+      "%s con un total que no es un importe lanza ErrorPlantilla",
+      (tipo) => {
+        expect(() => armarMail(tipo, { ...DATOS[tipo], total: "1e9" }, CTX)).toThrow(
+          ErrorPlantilla
+        );
+      }
+    );
+
+    it("pago aprobado nombra el medio conocido y calla uno desconocido", () => {
+      const conocido = armarMail("aviso_pago_aprobado", DATOS.aviso_pago_aprobado, CTX);
+      const raro = armarMail(
+        "aviso_pago_aprobado",
+        { ...DATOS.aviso_pago_aprobado, medioPago: "<img src=x>" },
+        CTX
+      );
+
+      expect(conocido.texto).toContain("$ 8.075 (Mercado Pago).");
+      expect(raro.texto).toContain("$ 8.075.");
+      expect(raro.html).not.toContain("img");
+    });
+
+    it.each([
+      ["cobro_duplicado", "cobro duplicado"],
+      ["pago_sobre_cancelado", "ya no estaba vigente"],
+      ["pago_en_duda", "contracargo"],
+      ["revision", "revisión a mano"],
+      ["<script>", "revisión a mano"],
+    ])("revisión con causa %s dice «%s»", (causa, texto) => {
+      const m = armarMail("aviso_revision_pago", { ...DATOS.aviso_revision_pago, causa }, CTX);
+
+      expect(m.texto).toContain(texto);
+      expect(m.html).not.toContain("<script>");
+    });
+
+    it("revisión sin total sale igual: lo que importa es revisar", () => {
+      const m = armarMail("aviso_revision_pago", { numero: "VEL-TV89DE", causa: "revision" }, CTX);
+
+      expect(m.texto).toContain("El pedido VEL-TV89DE necesita");
+      expect(m.texto).not.toContain("total");
     });
   });
 
