@@ -105,6 +105,9 @@ jobs:
       - name: Número de operación del banco con MySQL real
         run: node scripts/probar-operacion-banco.js
 
+      - name: Corrección manual de una confirmación (ops/) con MySQL real
+        run: node scripts/probar-correccion-confirmacion.js
+
       - name: Guarda del sql_mode con MySQL real
         run: node scripts/probar-sql-mode.js
 
