@@ -160,4 +160,4 @@ pago devuelto). Si alguien cambia un comando acá, la prueba corre el nuevo.
 
 - **En el CI**, en cada PR (job `build-and-test`, que hoy usa `mysql:9.0`).
 - **En Docker con `mysql:9.7.2`**, la versión de producción (condición de la fila 6):
-  pendiente de la primera corrida en la máquina de Dante.
+  08/12/2026 en la máquina de Dante, `velua-mysql` 9.7.2, los 6 pasos en orden.
