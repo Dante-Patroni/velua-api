@@ -8,13 +8,15 @@
  * 1. Antes: A confirmado con un número; B con el mismo número da 409
  *    OPERACION_YA_USADA.
  * 2. C1 sobre A muestra lo que el procedimiento pide comprobar.
- * 3. C2 y C3 afectan 1 fila cada uno; pegados otra vez, 0 (no duplican).
+ * 3. C2 y C3 afectan 1 fila cada uno; pegados otra vez, 0 (no duplican). C4 frena el
+ *    mail «Confirmamos tu pago» que seguía pendiente; pegado otra vez, 0.
  * 4. A queda pendiente, sin número, con plazo de 72 h, con la anotación de quien lo
- *    corrigió y sin mails nuevos.
+ *    corrigió, sin mails nuevos y con el de pago confirmado descartado.
  * 5. B se confirma con el mismo número, sin pagoCompartido: 200.
  * 6. C2 no hace nada en los casos de «Cuándo NO usarlo»: pedido en preparación,
- *    número compartido por dos pedidos, revisión de pago pendiente, pedido sin
- *    confirmar y pago devuelto (conserva el número, pero ya no está aprobado).
+ *    número compartido por dos pedidos, revisión de pago pendiente, solicitud de
+ *    arrepentimiento (escrito en minúsculas), pedido sin confirmar y
+ *    pago devuelto (conserva el número, pero ya no está aprobado).
  *
  * Requiere el servidor corriendo, la base accesible con las variables del .env, un
  * usuario administrador y la transferencia habilitada. Crea pedidos y cambia stock;
@@ -64,7 +66,7 @@ const db = require("../src/models");
 /**
  * @description Lee los comandos del procedimiento: cada bloque ```sql que empieza
  * con `-- C<n>`.
- * @returns {Record<string, string>} Comando por nombre (C1, C2, C3).
+ * @returns {Record<string, string>} Comando por nombre (C1 a C4).
  */
 const leerComandos = () => {
   const texto = fs.readFileSync(PROCEDIMIENTO, "utf8");
@@ -72,7 +74,7 @@ const leerComandos = () => {
   for (const [, nombre, sql] of texto.matchAll(/```sql\r?\n-- (C\d+)\r?\n([\s\S]*?)```/g)) {
     comandos[nombre] = sql.trim();
   }
-  for (const nombre of ["C1", "C2", "C3"]) {
+  for (const nombre of ["C1", "C2", "C3", "C4"]) {
     if (!comandos[nombre]) fallar(`El procedimiento no tiene el comando ${nombre}`);
   }
   return comandos;
@@ -197,6 +199,7 @@ const operacionNueva = () => `7${crypto.randomInt(100000000, 999999999)}`;
   await fijarStock(cookie, ficha.id, v.id, 40);
 
   const creados = [];
+  const codigosArrepentimiento = [];
   const MOTIVO = "la transferencia era de otro pedido";
 
   /**
@@ -249,10 +252,10 @@ const operacionNueva = () => `7${crypto.randomInt(100000000, 999999999)}`;
 
   /**
    * @description Corre un comando del procedimiento.
-   * @param {string} nombre - C1, C2 o C3.
+   * @param {string} nombre - C1, C2, C3 o C4.
    * @param {Object} pedido - Pedido sobre el que se corre.
    * @param {string} operacion - Número de operación.
-   * @returns {Promise<{filas: Array, afectadas: number}>} Filas (C1) o afectadas (C2, C3).
+   * @returns {Promise<{filas: Array, afectadas: number}>} Filas (C1) o afectadas (C2 a C4).
    */
   const correr = async (nombre, pedido, operacion) => {
     const sql = completar(comandos[nombre], {
@@ -298,7 +301,8 @@ const operacionNueva = () => `7${crypto.randomInt(100000000, 999999999)}`;
         c1.estado_pedido === "nuevo" &&
         c1.operacion_banco === op1 &&
         c1.revision_pago_desde === null &&
-        Number(c1.pedidos_con_la_operacion) === 1,
+        Number(c1.pedidos_con_la_operacion) === 1 &&
+        Number(c1.arrepentimientos) === 0,
       `C1 no muestra lo esperado: ${JSON.stringify(c1)}`
     );
     console.log("✓ 2. C1 muestra lo que el procedimiento pide comprobar");
@@ -316,7 +320,13 @@ const operacionNueva = () => `7${crypto.randomInt(100000000, 999999999)}`;
       (await correr("C3", a, op1)).afectadas === 0,
       "C3 pegado otra vez tendría que afectar 0"
     );
-    console.log("✓ 3. C2 y C3 afectan 1 fila; pegados otra vez, 0");
+    // El enviador está apagado en local y en el CI: el mail sigue pendiente.
+    exigir((await correr("C4", a, op1)).afectadas === 1, "C4 tendría que frenar 1 mail");
+    exigir(
+      (await correr("C4", a, op1)).afectadas === 0,
+      "C4 pegado otra vez tendría que afectar 0"
+    );
+    console.log("✓ 3. C2, C3 y C4 afectan 1 fila; pegados otra vez, 0");
 
     // 4. Cómo quedó A
     const aCorregido = await releer(a);
@@ -343,8 +353,17 @@ const operacionNueva = () => `7${crypto.randomInt(100000000, 999999999)}`;
       (await db.EmailPendiente.count({ where: { pedidoId: a.id } })) === mailsAntes,
       "La corrección encoló mails"
     );
+    const confirmados = await db.EmailPendiente.findAll({
+      where: { pedidoId: a.id, tipo: "pago_confirmado" },
+    });
+    exigir(
+      confirmados.length === 1 &&
+        confirmados[0].estado === "descartado" &&
+        confirmados[0].ultimoError === "CORRECCION_MANUAL",
+      "El mail de pago confirmado de A no quedó descartado"
+    );
     console.log(
-      "✓ 4. A: pendiente, sin número, plazo de 72 h, anotado con el usuario, sin mails nuevos"
+      "✓ 4. A: pendiente, sin número, plazo de 72 h, anotado con el usuario, mail de pago frenado"
     );
 
     // 5. B con el mismo número
@@ -358,7 +377,19 @@ const operacionNueva = () => `7${crypto.randomInt(100000000, 999999999)}`;
       bConfirmado.estadoPago === "aprobado" && bConfirmado.operacionBanco === op1,
       "B no quedó aprobado con el número"
     );
-    console.log("✓ 5. B se confirma con el mismo número, sin pago compartido");
+    // C4 no toca un mail que ya salió: B tiene el suyo; lo damos por enviado.
+    await db.EmailPendiente.update(
+      { estado: "enviado", enviadoEn: new Date() },
+      { where: { pedidoId: b.id, tipo: "pago_confirmado" } }
+    );
+    exigir((await correr("C4", b, op1)).afectadas === 0, "C4 tocó un mail ya enviado");
+    const enviadoB = await db.EmailPendiente.findOne({
+      where: { pedidoId: b.id, tipo: "pago_confirmado" },
+    });
+    exigir(enviadoB.estado === "enviado", "C4 cambió el estado de un mail ya enviado");
+    console.log(
+      "✓ 5. B se confirma con el mismo número, sin pago compartido; C4 no toca un mail ya enviado"
+    );
 
     // 6. C2 no hace nada donde no corresponde
     /**
@@ -417,6 +448,27 @@ const operacionNueva = () => `7${crypto.randomInt(100000000, 999999999)}`;
     const sinConfirmar = await crearPendiente(`g-${crypto.randomInt(1e6)}`);
     await c2NoToca(sinConfirmar, operacionNueva(), "sin confirmar");
 
+    // Solicitud de arrepentimiento con el número en minúsculas: la API lo guarda en mayúsculas.
+    const conArrepentimiento = await crearPendiente(`i-${crypto.randomInt(1e6)}`);
+    const op6 = operacionNueva();
+    exigir((await confirmar(conArrepentimiento, op6)).status === 200, "No se confirmó el pedido I");
+    const solicitud = await pedir("/arrepentimientos", {
+      method: "POST",
+      body: {
+        pedidoNumero: conArrepentimiento.numero.toLowerCase(),
+        nombre: "Prueba Correccion",
+        email: "correccion-arrepentimiento@ejemplo.test",
+      },
+    });
+    exigir(solicitud.status === 201, `No se registró el arrepentimiento (${solicitud.status})`);
+    codigosArrepentimiento.push(solicitud.cuerpo.codigo);
+    const { filas: conSolicitud } = await correr("C1", conArrepentimiento, op6);
+    exigir(
+      Number(conSolicitud[0].arrepentimientos) === 1,
+      "C1 no muestra la solicitud de arrepentimiento"
+    );
+    await c2NoToca(conArrepentimiento, op6, "con una solicitud de arrepentimiento");
+
     // Conserva el número pero ya no está aprobado: solo lo frena estado_pago.
     const devuelto = await crearPendiente(`h-${crypto.randomInt(1e6)}`);
     const op5 = operacionNueva();
@@ -424,7 +476,7 @@ const operacionNueva = () => `7${crypto.randomInt(100000000, 999999999)}`;
     await db.Pedido.update({ estadoPago: "devuelto" }, { where: { id: devuelto.id } });
     await c2NoToca(devuelto, op5, "con el pago devuelto");
     console.log(
-      "✓ 6. C2 no toca un pedido en preparación, con el número compartido, con revisión pendiente, sin confirmar ni devuelto"
+      "✓ 6. C2 no toca un pedido en preparación, compartido, en revisión, con arrepentimiento, sin confirmar ni devuelto"
     );
 
     console.log("\n✓ Todo en orden");
@@ -444,6 +496,16 @@ const operacionNueva = () => `7${crypto.randomInt(100000000, 999999999)}`;
         },
         { where: { id: creados } }
       );
+    }
+    // Las solicitudes de prueba y sus mails se borran: no son pedidos que se cancelan.
+    for (const codigo of codigosArrepentimiento) {
+      await db.sequelize.query(
+        "DELETE FROM emails_pendientes WHERE pedido_id IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(datos, '$.codigo')) = ?",
+        { replacements: [codigo] }
+      );
+      await db.sequelize.query("DELETE FROM arrepentimientos WHERE codigo = ?", {
+        replacements: [codigo],
+      });
     }
     await fijarStock(cookie, ficha.id, v.id, stockOriginal);
     console.log(`Stock restaurado a ${stockOriginal}`);
