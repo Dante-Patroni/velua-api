@@ -1,0 +1,163 @@
+# Corregir una transferencia confirmada en el pedido equivocado
+
+Condición del threat model de pagos (fila 6) para habilitar la transferencia:
+mientras no exista «Revertir confirmación» en el panel (después de abrir), una
+confirmación equivocada se corrige a mano con este procedimiento.
+
+**Cuándo se usa:** la dueña confirmó una transferencia en un pedido (A) y la plata
+era de otro (B), o confirmó un pedido sin que hubiera plata en el banco.
+
+**Qué hace:** deja A como antes de la confirmación (pago pendiente, sin número de
+operación y con plazo nuevo) y lo anota en su historial. Después, si corresponde,
+la dueña confirma B desde el panel con el mismo número de operación, como siempre.
+
+## Cuándo NO usarlo
+
+Si pasa cualquiera de estas cosas, no seguir: escribirle a Dante y decidir caso por caso.
+
+- **A ya se empezó a preparar, se envió o se entregó.** Antes hay que hablar con la
+  clienta de A: puede haber mercadería en camino.
+- **El número de operación lo comparten varios pedidos** (una transferencia que pagó
+  varios pedidos). Sacar a A del grupo cambia lo que suma el grupo.
+- **A tiene una revisión de pago pendiente.**
+
+El paso 1 detecta los tres casos, y el paso 2 tampoco hace nada en ninguno de ellos.
+
+## Antes de empezar
+
+- Que la dueña confirme **por otro canal** (en persona o por llamada) cuál es el
+  pedido equivocado y cuál el correcto. Un pedido de corrección por mail o por chat
+  puede ser un engaño: es la forma de que alguien se lleve mercadería sin pagar.
+- Tener a mano, desde el panel:
+  - `<NUMERO>`: el número del pedido equivocado, por ejemplo `VEL-TV89DE`;
+  - `<OPERACION>`: el número de operación **como lo muestra el historial de A**
+    («operación …»): en mayúsculas, sin espacios, guiones ni ceros adelante;
+  - `<MOTIVO>`: una frase corta, **sin datos de la clienta y sin comillas**. Por
+    ejemplo: `la transferencia era del pedido VEL-K4P2RA`.
+- Tu id de usuario en el panel: `SELECT id FROM usuarios WHERE email = '<tu mail>';`
+  Va en `<USUARIO_ID>`.
+
+Los comandos se pegan en Railway → MySQL → **Data**, de a uno, reemplazando los
+valores entre `< >`, sin dejar los `< >`.
+
+## Pasos
+
+### 1. Comprobar
+
+```sql
+-- C1
+SELECT p.id, p.numero, p.medio_pago, p.estado_pago, p.estado_pedido,
+       p.operacion_banco, p.revision_pago_desde,
+       (SELECT COUNT(*) FROM pedidos g WHERE g.operacion_banco = p.operacion_banco)
+         AS pedidos_con_la_operacion
+  FROM pedidos p
+ WHERE p.numero = '<NUMERO>';
+```
+
+Tiene que devolver **1 fila** con:
+
+| Columna                    | Valor                |
+| -------------------------- | -------------------- |
+| `medio_pago`               | `transferencia`      |
+| `estado_pago`              | `aprobado`           |
+| `estado_pedido`            | `nuevo`              |
+| `operacion_banco`          | `<OPERACION>`, igual |
+| `revision_pago_desde`      | `NULL`               |
+| `pedidos_con_la_operacion` | `1`                  |
+
+Si algo no coincide, **no seguir** (ver «Cuándo NO usarlo»).
+
+### 2. Revertir la confirmación
+
+```sql
+-- C2
+UPDATE pedidos
+   SET estado_pago = 'pendiente',
+       operacion_banco = NULL,
+       expira_en = UTC_TIMESTAMP() + INTERVAL 72 HOUR,
+       actualizado_en = UTC_TIMESTAMP()
+ WHERE numero = '<NUMERO>'
+   AND medio_pago = 'transferencia'
+   AND estado_pago = 'aprobado'
+   AND estado_pedido = 'nuevo'
+   AND operacion_banco = '<OPERACION>'
+   AND revision_pago_desde IS NULL
+   AND (SELECT n FROM (SELECT COUNT(*) AS n FROM pedidos
+                        WHERE operacion_banco = '<OPERACION>') AS grupo) = 1;
+```
+
+Tiene que decir **1 fila afectada**. Si dice 0, no cambió nada: volver al paso 1 y
+revisar los datos. No reintentar con otros valores sin entender por qué dio 0.
+
+Las condiciones repiten las del paso 1: si entre el paso 1 y el 2 el pedido cambió
+(por ejemplo, alguien lo empezó a preparar), el `UPDATE` no lo toca.
+
+### 3. Anotarlo en el historial de A
+
+```sql
+-- C3
+INSERT INTO pedido_eventos
+       (pedido_id, campo, estado_anterior, estado_nuevo, origen, usuario_id, detalle, creado_en)
+SELECT p.id, 'pago', 'aprobado', 'pendiente', 'panel', <USUARIO_ID>,
+       'Corrección manual: se revirtió la confirmación de la transferencia (operación <OPERACION>). Motivo: <MOTIVO>',
+       UTC_TIMESTAMP()
+  FROM pedidos p
+ WHERE p.numero = '<NUMERO>'
+   AND p.estado_pago = 'pendiente'
+   AND p.operacion_banco IS NULL
+   AND NOT EXISTS (
+         SELECT 1 FROM pedido_eventos e
+          WHERE e.pedido_id = p.id
+            AND e.detalle = 'Corrección manual: se revirtió la confirmación de la transferencia (operación <OPERACION>). Motivo: <MOTIVO>');
+```
+
+Tiene que decir **1 fila afectada**. Si se pega dos veces, la segunda dice 0 y no
+duplica la anotación.
+
+### 4. Confirmar el pedido correcto
+
+Si la plata era de B: desde el panel, en B, «Confirmar pago» con el mismo número de
+operación, como siempre. Ahora la operación no la usa ningún pedido, así que el
+panel no la marca como compartida.
+
+### 5. Avisarle a la clienta de A
+
+A la clienta de A le llegó «Confirmamos tu pago»: ese mail no se puede deshacer.
+La dueña le escribe **por WhatsApp o por teléfono, ese mismo día**: que fue un
+error, que el pedido sigue reservado 72 horas y que, si transfirió, mande el
+comprobante.
+
+### 6. Verificar
+
+En el panel:
+
+- A: pago **pendiente**, «Reservado hasta» dentro de 72 horas, y en el historial la
+  corrección con tu usuario.
+- B (si se confirmó): pago **aprobado**, con el número de operación.
+
+## Qué no hace
+
+- **No toca el stock.** A sigue con su mercadería apartada. Si vence sin aviso de la
+  clienta, el job lo cancela y devuelve el stock, como cualquier pedido. Si la
+  clienta avisó que transfirió, al vencer queda para que decida la dueña.
+- **No borra la fila de `operaciones_banco`.** La usa B al confirmar.
+- **No manda mails.** El aviso a la clienta de A es a mano (paso 5).
+- **No sirve para Mercado Pago.** Un pago de Mercado Pago no se confirma a mano.
+
+## Por qué 72 horas
+
+Es el mismo plazo que abre el aviso «Ya transferí». Le da tiempo a la dueña para
+hablar con la clienta antes de que el job cancele el pedido; si el plazo fuera más
+corto, A podría cancelarse solo antes de que la clienta se entere del error.
+
+## Probado
+
+`scripts/probar-correccion-confirmacion.js` lee los comandos C1, C2 y C3 **de este
+archivo** (no de una copia) y los corre contra una base real: corrige A, confirma B
+con el mismo número y prueba que el paso 2 no hace nada en los casos de «Cuándo NO
+usarlo» (en preparación, número compartido, revisión pendiente, sin confirmar y
+pago devuelto). Si alguien cambia un comando acá, la prueba corre el nuevo.
+
+- **En el CI**, en cada PR (job `build-and-test`, que hoy usa `mysql:9.0`).
+- **En Docker con `mysql:9.7.2`**, la versión de producción (condición de la fila 6):
+  pendiente de la primera corrida en la máquina de Dante.
