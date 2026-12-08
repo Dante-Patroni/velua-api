@@ -85,7 +85,7 @@ $f = "$HOME\velua-backup-salida\ARCHIVO.sql.gz.age"
 Get-Content E:\velua-backup-2026-12.key.txt | docker run --rm -i -v "$HOME\velua-backup-salida:/salida:ro" --entrypoint bash velua-backup:local -c "set -euo pipefail; clave=`$(tr -d '\r\000\376\377' | grep '^AGE-SECRET-KEY-1'); age -d -i <(printf '%s\n' `"`$clave`") /salida/$(Split-Path $f -Leaf) | gzip -t && echo DESCIFRADO_OK"
 ```
 
-La clave se lee **antes** del pipe y queda en una variable de bash: un `<(...)` dentro de un eslabón de un pipe lee la entrada de ese eslabón (el texto cifrado), no la clave. Después de verificar, borrar el archivo descargado.
+Acá `age -d` es el primer eslabón del pipe, así que la forma de la restauración (`-i <(...)` directo) también funcionaría; leer la clave en una variable es lo mismo que en «Probar el par», donde sí hace falta. Después de verificar, borrar el archivo descargado.
 
 En una emergencia real: restaurar al costado, verificar, y recién después apuntar la API a la base restaurada.
 
@@ -98,12 +98,11 @@ En una emergencia real: restaurar al costado, verificar, y recién después apun
 ## Rotar credenciales
 
 - **MySQL:** `ALTER USER 'velua_backup'@'%' IDENTIFIED BY RANDOM PASSWORD;` → pegar en `MYSQL_BACKUP_PASSWORD`.
-- **B2:** crear una clave nueva con la CLI (`b2 key create --bucket velua-backups-rc2026 <nombre> writeFiles`), cargarla en Railway, correr `BACKUP_MODO=prueba`, y recién después borrar la vieja (`b2 key delete <keyID>`). La clave maestra se regenera al terminar.
-- **B2:** al cargar la clave nueva en Railway, correr **Run now** con `BACKUP_MODO=prueba`, verificar `fin OK` y volver a `real`.
+- **B2:** crear una clave nueva con la CLI (`b2 key create --bucket velua-backups-rc2026 <nombre> writeFiles`), cargarla en Railway, correr **Run now** con `BACKUP_MODO=prueba`, verificar `fin OK` y volver a `real`. Recién después borrar la vieja (`b2 key delete <keyID>`). La clave maestra se regenera al terminar.
 - **age:** se hizo el 08/12/2026. Procedimiento:
-  1. **Generar** el par en un contenedor efímero, con la misma imagen de Go del `Dockerfile` (la imagen de backup trae `age` pero no `age-keygen`). La privada va por stdout **directo al pendrive**, sin pasar por el disco; la pública sale por stderr y queda en pantalla:
+  1. **Generar** el par en un contenedor efímero, con la misma imagen de Go del `Dockerfile` (la imagen de backup trae `age` pero no `age-keygen`). La privada va por stdout al pendrive y la pública sale por stderr y queda en pantalla. **`--log-driver none` es obligatorio:** sin él, Docker guarda la salida del contenedor con su driver de log aunque corra en primer plano (en la máquina de Dante es `local`, verificado con `docker info --format '{{.LoggingDriver}}'`; el de fábrica es `json-file`; los dos escriben en disco), y con `--rm` ese log se borra solo de forma lógica: los bloques pueden quedar en el disco virtual de WSL2. La clave del 08/12/2026 se generó sin esta opción (hallazgo del mentor en el #109).
      ```powershell
-     docker run --rm golang:1.27.2-alpine@sha256:f92b6ef800e499660581efdabdf25d9d817a9d124eaf900924f0504e7e27e12d sh -c "CGO_ENABLED=0 go install -trimpath filippo.io/age/cmd/age-keygen@v1.3.2 2>/dev/null && /go/bin/age-keygen" | Set-Content -Encoding ascii -Path E:\velua-backup-AAAA-MM.key.txt
+     docker run --rm --log-driver none golang:1.27.2-alpine@sha256:f92b6ef800e499660581efdabdf25d9d817a9d124eaf900924f0504e7e27e12d sh -c "CGO_ENABLED=0 go install -trimpath filippo.io/age/cmd/age-keygen@v1.3.2 2>/dev/null && /go/bin/age-keygen" | Set-Content -Encoding ascii -Path E:\velua-backup-AAAA-MM.key.txt
      ```
   2. **Verificar el archivo** sin mostrar la privada: la línea `# public key:` es igual (`-ceq`) a la que salió en pantalla, y la línea `AGE-SECRET-KEY-1…` mide 74 caracteres.
   3. **Probar el par** con un texto sin datos:
@@ -111,6 +110,7 @@ En una emergencia real: restaurar al costado, verificar, y recién después apun
      $pub = 'age1…'
      Get-Content E:\velua-backup-AAAA-MM.key.txt | docker run --rm -i --entrypoint bash velua-backup:local -c "set -euo pipefail; clave=`$(tr -d '\r\000\376\377' | grep '^AGE-SECRET-KEY-1'); echo prueba | age -r $pub | age -d -i <(printf '%s\n' `"`$clave`")"
      ```
+     La clave se lee **antes** del pipe, en una variable de bash: acá `age -d` es el segundo eslabón, y un `<(...)` en ese lugar leería su entrada (el texto cifrado), no la clave. La clave entra por la entrada estándar, que Docker no guarda en el log.
   4. **Producción:** `AGE_RECIPIENT` nuevo y `BACKUP_MODO=prueba` en Railway → **Run now** → bajar el archivo de `prueba/`, comparar el sha256 con el log y descifrarlo con la privada nueva (como en «Verificar un backup», sin `gzip -t`). Volver a `BACKUP_MODO=real` y **mirar los valores** en Railway.
   5. **Papel:** copiar la privada en grupos de 5 numerados, con el cero cruzado (el alfabeto tiene `q` y `0`). Verificar sin mostrarla:
      ```powershell
