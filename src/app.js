@@ -8,12 +8,18 @@ const { normalizarUnicode } = require("./middlewares/normalizarUnicode");
 const { registroPeticiones } = require("./middlewares/registroPeticiones");
 const { leerSaltosProxy } = require("./config/proxy");
 const { documentacionHabilitada } = require("./config/documentacion");
+const { encabezadosSeguridad } = require("./middlewares/encabezadosSeguridad");
 
 const app = express();
 
+// Sin "X-Powered-By: Express": no le dice a nadie con qué está hecha la API.
+app.disable("x-powered-by");
 app.set("trust proxy", leerSaltosProxy(process.env.TRUST_PROXY_SALTOS));
 // Primero de todo: así también quedan registradas las peticiones que rechazan CORS o el JSON.
 app.use(registroPeticiones);
+// Antes de CORS y del parser: también llevan los encabezados las respuestas que
+// cortan CORS, el JSON inválido o una ruta inexistente.
+app.use(encabezadosSeguridad);
 
 app.use(cors(crearOpcionesCors(leerConfigCors())));
 
