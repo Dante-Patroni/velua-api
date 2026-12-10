@@ -15,12 +15,15 @@
  * - `Referrer-Policy: no-referrer`: si alguna vez una respuesta de la API lleva
  *   a otro sitio, no le pasa la URL de la API (que puede incluir un número de
  *   pedido).
+ * - `Strict-Transport-Security: max-age=31536000`: el navegador que ya habló
+ *   con la API por HTTPS no vuelve a intentar HTTP durante un año, ni acepta
+ *   saltear un certificado inválido. El borde de Railway no lo manda (verificado
+ *   con `curl -I` el 10/12/2026). Sin `includeSubDomains`: vale solo para el
+ *   host de la API. Si llega por HTTP (desarrollo local), el navegador lo ignora.
  *
  * La CSP tiene solo `frame-ancestors`: no limita scripts ni estilos, así que
  * la documentación interactiva de desarrollo (`/api-docs`) sigue funcionando.
- * Una política completa no aporta en una API que no sirve HTML. HSTS queda para
- * el borde de Railway, que es el que termina TLS: se verifica con `curl -I`
- * (caso D1 de la t46) y, si no está, se agrega acá.
+ * Una política completa no aporta en una API que no sirve HTML.
  *
  * `Cache-Control: no-store` ya lo pone `crearAuthMiddleware` en toda respuesta
  * con sesión; el de las rutas públicas va en otro PR.
@@ -30,6 +33,7 @@ const ENCABEZADOS = Object.freeze({
   "Content-Security-Policy": "frame-ancestors 'none'",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "no-referrer",
+  "Strict-Transport-Security": "max-age=31536000",
 });
 
 /**

@@ -1,7 +1,7 @@
 const { encabezadosSeguridad, ENCABEZADOS } = require("../../src/middlewares/encabezadosSeguridad");
 
 describe("encabezadosSeguridad", () => {
-  it("pone los cuatro encabezados y sigue", () => {
+  it("pone los cinco encabezados y sigue", () => {
     const puestos = {};
     const res = { setHeader: (nombre, valor) => (puestos[nombre] = valor) };
     const next = jest.fn();
@@ -13,6 +13,7 @@ describe("encabezadosSeguridad", () => {
       "Content-Security-Policy": "frame-ancestors 'none'",
       "X-Frame-Options": "DENY",
       "Referrer-Policy": "no-referrer",
+      "Strict-Transport-Security": "max-age=31536000",
     });
     expect(next).toHaveBeenCalledTimes(1);
   });
@@ -53,6 +54,7 @@ describe("encabezados en la app", () => {
     expect(respuesta.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
     expect(respuesta.headers.get("x-frame-options")).toBe("DENY");
     expect(respuesta.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(respuesta.headers.get("strict-transport-security")).toBe("max-age=31536000");
   };
 
   it("una ruta inexistente responde 404 con los encabezados y sin X-Powered-By", async () => {
