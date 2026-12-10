@@ -6,7 +6,7 @@ const { decidirReintentoMP } = require("./decidirReintentoMP");
 const { estaVencido } = require("./PedidoEstadoService");
 const { encolarParaClienta } = require("./mailsClienta");
 const { encolarParaDuena } = require("./mailsDuena");
-const { plazosTransferencia } = require("../config/transferencia");
+const { plazosTransferencia, cupoTransferencia } = require("../config/transferencia");
 const {
   normalizarVenta,
   validarVentaPanel,
@@ -289,9 +289,13 @@ class CheckoutService {
     // Se espera la transacción y no se devuelve a secas: crearPedido tiene que
     // seguir siendo async para que los errores de validarCoherencia lleguen como
     // promesa rechazada.
-    const resultado = await this.repositorio.transaccion((tx) =>
-      this.#crearEnTransaccion(tx, entrada, PERFIL_TIENDA)
-    );
+    const resultado = await this.repositorio.transaccion(async (tx) => {
+      // El cupo va antes que todo lo demás de la transacción: ver #exigirCupoTransferencia.
+      if (medioPago === "transferencia") {
+        await this.#exigirCupoTransferencia(tx);
+      }
+      return this.#crearEnTransaccion(tx, entrada, PERFIL_TIENDA);
+    });
 
     // El id es interno: la respuesta pública identifica el pedido por su número
     const { pedidoId, ...publico } = resultado;
@@ -432,6 +436,36 @@ class CheckoutService {
       estadoPago: pedido.estadoPago,
       medioPago: pedido.medioPago,
     };
+  }
+
+  /**
+   * @description Cupo de pedidos de la tienda por transferencia sin pagar
+   * (hallazgo H3 de la t46). Sin esto, pedidos que nadie paga pueden apartar el
+   * stock de todo el catálogo, y el limitador por IP no lo frena.
+   *
+   * **Tiene que ser lo primero de la transacción.** Primero se toma la fila del
+   * cupo: los checkouts por transferencia esperan acá, de a uno. Después se
+   * cuenta: en REPEATABLE READ, esa es la primera lectura común y fija la foto
+   * de la base, así que ve el pedido que confirmó el checkout anterior. Una
+   * lectura común antes del bloqueo (por ejemplo, la zona de envío) fijaría una
+   * foto vieja y contaría de menos. Lo prueba
+   * scripts/probar-cupo-transferencia.js contra MySQL.
+   *
+   * Orden de bloqueos: cupo, después variantes (por id). La fila del cupo solo la
+   * toman los checkouts por transferencia, siempre primero: no hay bloqueo mutuo.
+   * @param {Object} tx - Transacción del repositorio.
+   * @returns {Promise<void>}
+   * @throws {Error} MEDIO_PAGO_NO_DISPONIBLE si el cupo está lleno. Es el mismo
+   *   error que con la transferencia apagada: no dice cuántos pedidos hay.
+   */
+  async #exigirCupoTransferencia(tx) {
+    await tx.tomarCupoTransferencia();
+    const sinPagar = await tx.contarTransferenciasSinPagar();
+    const maximo = this.config.transferenciaPendientesMax ?? cupoTransferencia.maximo;
+    if (sinPagar >= maximo) {
+      this.logger.warn?.(`[transferencia] cupo lleno: ${sinPagar} de ${maximo} sin pagar`);
+      throw new Error("MEDIO_PAGO_NO_DISPONIBLE");
+    }
   }
 
   /**

@@ -24,8 +24,9 @@ const PLAZOS = Object.freeze({
 });
 
 /**
- * @description Lee un plazo en horas: ausente o vacío es el valor por defecto;
- * si no, un entero de 1 al máximo. Nada de decimales ni de "2h".
+ * @description Lee un entero configurable (un plazo en horas o el cupo): ausente
+ * o vacío es el valor por defecto; si no, un entero de 1 al máximo. Nada de
+ * decimales ni de "2h".
  * @param {Object} env - Variables de entorno.
  * @param {{variable: string, porDefecto: number, maximo: number}} plazo - Cuál leer.
  * @returns {{valido: boolean, horas: number, motivo: string|null}} El resultado.
@@ -62,6 +63,29 @@ function leerPlazosTransferencia(env = process.env) {
     reservaHoras: motivo === null ? reserva.horas : PLAZOS.reserva.porDefecto,
     avisoHoras: motivo === null ? aviso.horas : PLAZOS.aviso.porDefecto,
   });
+}
+
+/**
+ * Cupo de pedidos de la tienda por transferencia sin pagar, en toda la tienda
+ * (hallazgo H3 de la t46). Al llegar, la transferencia deja de aceptarse y
+ * Mercado Pago sigue: limita el stock que se puede apartar sin pagar, sin
+ * importar cuántas IP o mails use quien lo intente.
+ */
+const CUPO = Object.freeze({
+  variable: "TRANSFERENCIA_PENDIENTES_MAX",
+  porDefecto: 3,
+  maximo: 50,
+});
+
+/**
+ * @description Lee y valida el cupo. Ausente o vacío es el valor por defecto;
+ * inválido apaga la transferencia (leerConfigTransferencia).
+ * @param {Object} [env] - Variables de entorno. Se puede pasar para probar.
+ * @returns {Readonly<{valido: boolean, motivo: string|null, maximo: number}>} El cupo.
+ */
+function leerCupoTransferencia(env = process.env) {
+  const { valido, horas, motivo } = leerPlazo(env, CUPO);
+  return Object.freeze({ valido, motivo, maximo: valido ? horas : CUPO.porDefecto });
 }
 
 /** Motivo cuando el descuento no es válido. Nombra la variable, nunca el valor. */
@@ -121,6 +145,10 @@ function leerConfigTransferencia(env = process.env) {
   // la tienda con una reserva distinta de la que se decidió.
   const plazos = leerPlazosTransferencia(env);
   if (!plazos.valido) return deshabilitada(plazos.motivo);
+
+  // Lo mismo con el cupo: sin un tope válido, no se abre sin tope.
+  const cupo = leerCupoTransferencia(env);
+  if (!cupo.valido) return deshabilitada(cupo.motivo);
 
   return Object.freeze({
     habilitada: true,
@@ -186,6 +214,9 @@ const configTransferencia = leerConfigTransferencia();
  */
 const plazosTransferencia = leerPlazosTransferencia();
 
+/** El cupo, leído una sola vez. Lo usa el checkout de la tienda. */
+const cupoTransferencia = leerCupoTransferencia();
+
 /** La del panel, leída una sola vez. La usa la ruta de ventas (PR 3e). */
 const configTransferenciaEnPanel = leerTransferenciaEnPanel();
 
@@ -193,11 +224,14 @@ module.exports = {
   leerConfigTransferencia,
   leerTransferenciaEnPanel,
   leerPlazosTransferencia,
+  leerCupoTransferencia,
   avisarSiEstaDeshabilitada,
   avisarSiEstaDeshabilitadaEnPanel,
   configTransferencia,
   configTransferenciaEnPanel,
   plazosTransferencia,
+  cupoTransferencia,
   PLAZOS,
+  CUPO,
   DESCUENTO_MAXIMO,
 };

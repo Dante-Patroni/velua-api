@@ -7,7 +7,7 @@ const { CheckoutService } = require("../services/CheckoutService");
 const { TOPE_ITEMS } = require("../services/cotizador");
 const PedidoController = require("../controllers/PedidoController");
 const { manejarErroresValidacion } = require("../middlewares/validacion");
-const { configTransferencia } = require("../config/transferencia");
+const { configTransferencia, cupoTransferencia } = require("../config/transferencia");
 const {
   limitadorPedidos,
   limitadorAvisos,
@@ -26,6 +26,7 @@ const controller = new PedidoController(
       umbralEnvioGratis: process.env.ENVIO_GRATIS_DESDE || null,
       descuentoTransferencia: configTransferencia.descuento,
       transferenciaHabilitada: configTransferencia.habilitada,
+      transferenciaPendientesMax: cupoTransferencia.maximo,
       datosTransferencia: configTransferencia.datos,
     },
     undefined,
@@ -167,7 +168,9 @@ const validarPedido = [
  *         description: >
  *           PROCESADOR_NO_CONFIGURADO: se eligió Mercado Pago y no está
  *           configurado. MEDIO_PAGO_NO_DISPONIBLE: se eligió transferencia y
- *           no hay datos bancarios válidos. En los dos casos no se crea el
+ *           no hay datos bancarios válidos, o ya hay en la tienda el máximo de
+ *           pedidos por transferencia sin pagar (TRANSFERENCIA_PENDIENTES_MAX, 3
+ *           por defecto; no dice cuántos). En los dos casos no se crea el
  *           pedido ni se aparta stock; el frontend ofrece el otro medio.
  *         content:
  *           application/json:

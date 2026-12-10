@@ -33,16 +33,28 @@ const ZONA = { id: 5, nombre: "Provincia de Córdoba", costo: "6500.00", activa:
  * el estado vuelve a como estaba. Es lo que permite probar que una falla a mitad de
  * camino no deja nada.
  */
-const crearRepositorio = ({ variantes = [variante()], zonas = [ZONA] } = {}) => {
+const crearRepositorio = ({ variantes = [variante()], zonas = [ZONA], pedidos = [] } = {}) => {
   const estado = {
     variantes: variantes.map((v) => structuredClone(v)),
-    pedidos: [],
+    pedidos: pedidos.map((p) => structuredClone(p)),
     items: [],
     eventos: [],
     emails: [],
   };
 
   const tx = {
+    tomarCupoTransferencia: jest.fn(async () => {}),
+    // Mismo criterio que la consulta real: sin mirar el plazo.
+    contarTransferenciasSinPagar: jest.fn(
+      async () =>
+        estado.pedidos.filter(
+          (p) =>
+            p.canal === "tienda" &&
+            p.medioPago === "transferencia" &&
+            ["pendiente", "rechazado"].includes(p.estadoPago) &&
+            p.estadoPedido !== "cancelado"
+        ).length
+    ),
     buscarVariantes: jest.fn(async (ids) =>
       estado.variantes.filter((v) => ids.includes(v.id)).map((v) => structuredClone(v))
     ),
@@ -894,6 +906,25 @@ describe("registrarVentaDelPanel", () => {
     });
   });
 
+  it("una venta por transferencia del panel no toma el cupo de la tienda, aunque esté lleno", async () => {
+    const lleno = Array.from({ length: 3 }, (_, i) => ({
+      numero: `VEL-CUPO0${i}`,
+      canal: "tienda",
+      medioPago: "transferencia",
+      estadoPago: "pendiente",
+    }));
+    const repo = crearRepositorio({ pedidos: lleno });
+
+    const r = await registrar(
+      repo,
+      venta({ medioPago: "transferencia", cobradoEnEfectivo: undefined })
+    );
+
+    expect(r.creada).toBe(true);
+    expect(repo.tx.tomarCupoTransferencia).not.toHaveBeenCalled();
+    expect(repo.tx.contarTransferenciasSinPagar).not.toHaveBeenCalled();
+  });
+
   describe("idempotencia", () => {
     it("un reintento con la misma clave y la misma venta devuelve la original, sin tocar nada", async () => {
       const repo = crearRepositorio();
@@ -1200,5 +1231,135 @@ describe("aviso a la dueña de un pedido por transferencia (t11 parte 2a)", () =
     expect(r.creada).toBe(true);
     expect(r.venta.medioPago).toBe("transferencia");
     expect(avisos(repo)).toEqual([]);
+  });
+});
+
+describe("cupo de transferencias sin pagar (H3 de la t46)", () => {
+  /** Pedido de la tienda por transferencia que sigue apartando stock. */
+  const sinPagar = (cambios = {}) => ({
+    numero: `VEL-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+    canal: "tienda",
+    medioPago: "transferencia",
+    estadoPago: "pendiente",
+    estadoPedido: "nuevo",
+    expiraEn: new Date(AHORA.getTime() + HORA),
+    ...cambios,
+  });
+  const conCupo = (repo, maximo = 3) =>
+    new CheckoutService(
+      repo,
+      { transferenciaHabilitada: true, transferenciaPendientesMax: maximo },
+      () => AHORA,
+      null,
+      { error: jest.fn(), warn: jest.fn() }
+    );
+
+  it("con 2 de 3 sin pagar, el tercero pasa", async () => {
+    const repo = crearRepositorio({ pedidos: [sinPagar(), sinPagar()] });
+
+    await conCupo(repo).crearPedido(entrada({ medioPago: "transferencia" }));
+
+    expect(repo.estado.pedidos).toHaveLength(3);
+  });
+
+  it("con 3 de 3, el cuarto da MEDIO_PAGO_NO_DISPONIBLE sin apartar stock, ni pedido, ni mail", async () => {
+    const repo = crearRepositorio({ pedidos: [sinPagar(), sinPagar(), sinPagar()] });
+
+    await expect(
+      conCupo(repo).crearPedido(entrada({ medioPago: "transferencia" }))
+    ).rejects.toThrow("MEDIO_PAGO_NO_DISPONIBLE");
+
+    expect(repo.estado.pedidos).toHaveLength(3);
+    expect(repo.estado.variantes[0].stock).toBe(10);
+    expect(repo.estado.emails).toEqual([]);
+    expect(repo.tx.buscarVariantes).not.toHaveBeenCalled();
+  });
+
+  it("lo deja en el log sin datos de nadie, solo los números", async () => {
+    const repo = crearRepositorio({ pedidos: [sinPagar(), sinPagar(), sinPagar()] });
+    const servicio = conCupo(repo);
+
+    await expect(servicio.crearPedido(entrada({ medioPago: "transferencia" }))).rejects.toThrow();
+
+    expect(servicio.logger.warn).toHaveBeenCalledWith(
+      "[transferencia] cupo lleno: 3 de 3 sin pagar"
+    );
+  });
+
+  it.each([
+    ["vencido sin cancelar", sinPagar({ expiraEn: new Date(AHORA.getTime() - HORA) })],
+    [
+      "avisado y vencido",
+      sinPagar({ expiraEn: new Date(AHORA.getTime() - HORA), comprobanteInformadoEn: AHORA }),
+    ],
+    ["con el pago rechazado", sinPagar({ estadoPago: "rechazado" })],
+  ])("un pedido %s cuenta: sigue apartando stock", async (_caso, pedido) => {
+    const repo = crearRepositorio({ pedidos: [pedido] });
+
+    await expect(
+      conCupo(repo, 1).crearPedido(entrada({ medioPago: "transferencia" }))
+    ).rejects.toThrow("MEDIO_PAGO_NO_DISPONIBLE");
+  });
+
+  it.each([
+    ["cancelado", sinPagar({ estadoPago: "cancelado", estadoPedido: "cancelado" })],
+    ["pagado", sinPagar({ estadoPago: "aprobado" })],
+    ["de Mercado Pago", sinPagar({ medioPago: "mercadopago" })],
+    ["del panel", sinPagar({ canal: "panel" })],
+  ])("un pedido %s no cuenta", async (_caso, pedido) => {
+    const repo = crearRepositorio({ pedidos: [pedido] });
+
+    await conCupo(repo, 1).crearPedido(entrada({ medioPago: "transferencia" }));
+
+    expect(repo.estado.pedidos).toHaveLength(2);
+  });
+
+  it("con Mercado Pago no se toma ni se cuenta el cupo, aunque esté lleno", async () => {
+    const repo = crearRepositorio({ pedidos: [sinPagar(), sinPagar(), sinPagar()] });
+    // Sin procesador: la preferencia falla después del commit y el pedido queda en
+    // pie (urlPago null). Logger silencioso para no ensuciar la salida.
+    const servicio = new CheckoutService(
+      repo,
+      { transferenciaHabilitada: true, transferenciaPendientesMax: 3 },
+      () => AHORA,
+      null,
+      { error: jest.fn(), warn: jest.fn() }
+    );
+
+    const r = await servicio.crearPedido(entrada({ medioPago: "mercadopago" }));
+
+    expect(r.medioPago).toBe("mercadopago");
+    expect(repo.estado.pedidos).toHaveLength(4);
+    expect(repo.tx.tomarCupoTransferencia).not.toHaveBeenCalled();
+    expect(repo.tx.contarTransferenciasSinPagar).not.toHaveBeenCalled();
+  });
+
+  it("toma el cupo y cuenta antes que cualquier otra lectura de la transacción", async () => {
+    const repo = crearRepositorio();
+
+    await conCupo(repo).crearPedido(entrada({ medioPago: "transferencia" }));
+
+    const orden = (fn) => fn.mock.invocationCallOrder[0];
+    const tomar = orden(repo.tx.tomarCupoTransferencia);
+    const contar = orden(repo.tx.contarTransferenciasSinPagar);
+    expect(tomar).toBeLessThan(contar);
+    const otras = Object.entries(repo.tx)
+      .filter(
+        ([nombre]) => !["tomarCupoTransferencia", "contarTransferenciasSinPagar"].includes(nombre)
+      )
+      .flatMap(([, fn]) => fn.mock.invocationCallOrder);
+    expect(otras.length).toBeGreaterThan(0);
+    expect(Math.min(...otras)).toBeGreaterThan(contar);
+  });
+
+  it("sin el tope en la configuración del servicio, usa TRANSFERENCIA_PENDIENTES_MAX", async () => {
+    // El valor sale del entorno (en el CI es 50): el test no puede suponer 3.
+    const { cupoTransferencia } = require("../../src/config/transferencia");
+    const lleno = Array.from({ length: cupoTransferencia.maximo }, () => sinPagar());
+    const repo = crearRepositorio({ pedidos: lleno });
+
+    await expect(
+      servicioCon(repo).crearPedido(entrada({ medioPago: "transferencia" }))
+    ).rejects.toThrow("MEDIO_PAGO_NO_DISPONIBLE");
   });
 });

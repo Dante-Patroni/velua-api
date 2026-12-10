@@ -185,3 +185,37 @@ describe("leerPlazosTransferencia", () => {
     expect(Object.isFrozen(leerPlazosTransferencia({}))).toBe(true);
   });
 });
+
+describe("leerCupoTransferencia", () => {
+  const { leerCupoTransferencia, CUPO } = require("../../src/config/transferencia");
+
+  it("sin cargar, el cupo es 3", () => {
+    expect(leerCupoTransferencia({})).toEqual({ valido: true, motivo: null, maximo: 3 });
+  });
+
+  it.each([
+    ["1", 1],
+    ["10", 10],
+    ["50", 50],
+  ])("acepta %s", (valor, maximo) => {
+    expect(leerCupoTransferencia({ TRANSFERENCIA_PENDIENTES_MAX: valor })).toEqual({
+      valido: true,
+      motivo: null,
+      maximo,
+    });
+  });
+
+  it.each(["0", "51", "-3", "3.5", "tres", "999"])("%s no es válido y queda en 3", (valor) => {
+    expect(leerCupoTransferencia({ TRANSFERENCIA_PENDIENTES_MAX: valor })).toEqual({
+      valido: false,
+      motivo: `TRANSFERENCIA_PENDIENTES_MAX tiene que ser un entero de 1 a ${CUPO.maximo}`,
+      maximo: 3,
+    });
+  });
+
+  it("un cupo inválido apaga la transferencia: no se abre sin tope", () => {
+    const config = leerConfigTransferencia(entorno({ TRANSFERENCIA_PENDIENTES_MAX: "0" }));
+    expect(config).toMatchObject({ habilitada: false, datos: null });
+    expect(config.motivo).toContain("TRANSFERENCIA_PENDIENTES_MAX");
+  });
+});
