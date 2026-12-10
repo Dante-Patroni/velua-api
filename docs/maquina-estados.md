@@ -319,6 +319,16 @@ orden, sin excepciones:
    `ix_pedidos_operacion_banco`, que los bloquea en orden de id.
 3. El pedido que se está tocando, por clave primaria.
 
+El checkout por transferencia de la tienda tiene su propio primer bloqueo, el
+**cupo** (hallazgo H3 de la t46, 10/12): `INSERT … ON DUPLICATE KEY UPDATE` sobre
+la fila `transferencia` de `cupos`, **antes de cualquier otra lectura** de la
+transacción, y después las variantes en orden de id. Solo lo toman los checkouts
+por transferencia, siempre primero: no forma ciclos con los demás caminos. Que
+vaya antes de toda lectura no es estilo: en `REPEATABLE READ`, la primera lectura
+común fija la foto de la transacción, y una lectura antes del bloqueo hace que el
+conteo no vea el pedido del checkout anterior (probado: pasan 7 con lugar para 3,
+`scripts/probar-cupo-transferencia.js`).
+
 Si un camino nuevo (por ejemplo, revertir una confirmación, fila 6 del threat model)
 bloquea un pedido y después la operación, se arma un ciclo y aparecen deadlocks bajo
 carga, no en los tests. Aun con el orden, InnoDB puede elegir una víctima: la

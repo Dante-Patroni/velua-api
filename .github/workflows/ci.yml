@@ -33,6 +33,10 @@ jobs:
       TRANSFERENCIA_ALIAS: velua.prueba.ci
       TRANSFERENCIA_CBU: "0000000000000000000000"
       TRANSFERENCIA_TITULAR: Tienda de Prueba
+      # Cupo de transferencias sin pagar (H3): los scripts de abajo crean varios
+      # pedidos por transferencia contra la API. El cupo en sí lo prueba
+      # probar-cupo-transferencia.js con su propio tope.
+      TRANSFERENCIA_PENDIENTES_MAX: "50"
       # Distinto del de transferencia (0): así efectivo y transferencia dan totales
       # distintos y Newman detecta si la venta usa el total del otro medio.
       DESCUENTO_EFECTIVO: "10"
@@ -98,6 +102,9 @@ jobs:
 
       - name: Plazo del aviso de transferencia con MySQL real
         run: node scripts/probar-plazo-aviso.js
+
+      - name: Cupo de transferencias sin pagar con MySQL real (H3)
+        run: node scripts/probar-cupo-transferencia.js
 
       - name: Revisión de pago con MySQL real
         run: node scripts/probar-revision-pago.js

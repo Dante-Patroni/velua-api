@@ -256,6 +256,26 @@ class PedidoTransaccion {
   }
 
   /**
+   * @description Toma el cupo de la transferencia: bloquea su fila hasta el fin de
+   * la transacción. Tiene que ser lo primero de la transacción (ver
+   * contarTransferenciasSinPagar).
+   * @returns {Promise<void>}
+   */
+  async tomarCupoTransferencia() {
+    throw new Error("Metodo tomarCupoTransferencia no implementado");
+  }
+
+  /**
+   * @description Cuenta los pedidos de la tienda por transferencia que todavía
+   * apartan stock: pago pendiente o rechazado y pedido no cancelado, sin mirar el
+   * plazo.
+   * @returns {Promise<number>} Cuántos hay.
+   */
+  async contarTransferenciasSinPagar() {
+    throw new Error("Metodo contarTransferenciasSinPagar no implementado");
+  }
+
+  /**
    * @description Lee con bloqueo, en orden de id, los pedidos que ya usan un número
    * de operación.
    * @param {string} _operacion - Número normalizado.

@@ -319,6 +319,53 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
   }
 
   /**
+   * @description Toma el cupo de la transferencia (hallazgo H3 de la t46). Bloquea
+   * la fila `transferencia` de `cupos` hasta el commit o el rollback: los checkouts
+   * por transferencia pasan de a uno.
+   *
+   * Mismo método que bloquearOperacionBanco: `INSERT … ON DUPLICATE KEY UPDATE`
+   * deja un lock exclusivo sobre una fila real, exista o no. Con
+   * `SELECT … FOR UPDATE`, si alguien borrara la fila, no se bloquearía nada y
+   * los checkouts dejarían de ordenarse en silencio (fallaría abierto). Así, la
+   * fila se vuelve a crear. Si falta la tabla, la sentencia falla y no se crea
+   * el pedido (falla cerrado).
+   * @returns {Promise<void>}
+   */
+  async tomarCupoTransferencia() {
+    await this.models.sequelize.query(
+      `INSERT INTO cupos (nombre) VALUES ('transferencia')
+         ON DUPLICATE KEY UPDATE nombre = nombre`,
+      { transaction: this.t }
+    );
+  }
+
+  /**
+   * @description Cuenta los pedidos de la tienda por transferencia que apartan
+   * stock: pago pendiente o rechazado y pedido no cancelado. **No mira el plazo**:
+   * un vencido sigue apartando stock hasta que el job lo cancela, y uno avisado,
+   * hasta que decide la dueña.
+   *
+   * Es una lectura común: en REPEATABLE READ (el aislamiento por defecto de MySQL,
+   * que usa la API) la primera lectura común de la transacción fija la foto que
+   * ven las siguientes. Por eso va **justo después** de tomarCupoTransferencia, y
+   * antes de cualquier otra lectura: así la foto es posterior al commit del
+   * checkout anterior. Si se leyera algo antes, contaría de menos (lo prueba
+   * scripts/probar-cupo-transferencia.js).
+   * @returns {Promise<number>} Cuántos hay.
+   */
+  async contarTransferenciasSinPagar() {
+    const [[{ cantidad }]] = await this.models.sequelize.query(
+      `SELECT COUNT(*) AS cantidad FROM pedidos
+        WHERE canal = 'tienda'
+          AND medio_pago = 'transferencia'
+          AND estado_pago IN ('pendiente', 'rechazado')
+          AND estado_pedido <> 'cancelado'`,
+      { transaction: this.t }
+    );
+    return Number(cantidad);
+  }
+
+  /**
    * @description Lee con bloqueo los pedidos que ya usan un número de operación, en
    * orden de id. Es una lectura actual (no la foto de la transacción): ve también un
    * pedido que se sumó al grupo hace un instante. Va por el índice del número, que
