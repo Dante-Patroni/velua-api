@@ -19,8 +19,16 @@ la plata**. Todo desde el panel o el banco: **nunca se toca la base a mano** ni 
   y pide la devolución a otra cuenta. Si la dueña devuelve a esa otra cuenta, la
   tienda le lava la plata, y el reclamo del dueño real de la cuenta le llega a ella.
   **La devolución va solo a la cuenta de origen**, la misma que aparece en el banco.
-- **Cobrar dos veces con la misma transferencia.** Lo frena el panel: al confirmar
-  el pago, el número de operación no puede repetirse en otro pedido.
+- **Cobrar dos veces con la misma transferencia.** El panel no deja confirmar dos
+  pedidos con el mismo número de operación, **pero solo si ese número ya entró al
+  sistema**, y eso pasa únicamente al confirmar un pago (opción A). En la opción B
+  la plata se devuelve y el número nunca se registra: alguien podría mandar después
+  la misma captura diciendo «esto pagó mi pedido VEL-…», y el panel lo aceptaría.
+  Por eso la opción B guarda el número y hay una regla para toda confirmación (abajo).
+- **Una cuenta que no es de la clienta.** Que pague un familiar es normal. Pero si la
+  cuenta es robada, la dueña entrega productos con plata que el banco después puede
+  reclamar. Vale para **toda** transferencia, no solo para este caso: si el titular no
+  es la clienta, preguntarle quién es y, ante la duda, escribirle a Dante.
 
 ## Paso 1: verificar en el banco (la dueña)
 
@@ -29,8 +37,8 @@ En la app o el home banking, no en un mensaje de la clienta:
 1. La transferencia **está acreditada** (no «en proceso»).
 2. El **monto** es el total del pedido cancelado (o la clienta explica la diferencia).
 3. El **concepto** trae el número del pedido (`VEL-…`), si lo puso.
-4. Anotar el **número de operación** y la **cuenta de origen** (titular y CBU/CVU o
-   alias). Se usan en el paso 2 o en el 3.
+4. Anotar el **número de operación**. La **cuenta de origen** se mira en el banco y
+   se usa desde ahí: no se copia a mensajes ni a notas.
 
 Si no aparece en el banco, **no hay nada que hacer todavía**: se le pide a la clienta
 que espere la acreditación. Una captura no alcanza.
@@ -57,9 +65,20 @@ que espere la acreditación. Una captura no alcanza.
    escribe a Dante.
 2. En el concepto: «Devolución VEL-…».
 3. Guardar el comprobante de la devolución.
-4. Anotar la devolución **fuera del sistema** (donde la dueña lleva sus cuentas): número
-   del pedido cancelado, fecha y número de operación de la devolución, sin datos de la
-   cuenta. El panel todavía no permite agregar notas a un pedido existente (backlog).
+4. Anotar en la **lista de transferencias devueltas**, fuera del sistema (donde la dueña
+   lleva sus cuentas): número del pedido cancelado, fecha, **número de operación de la
+   transferencia recibida** y número de operación de la devolución, sin datos de la
+   cuenta. El panel todavía no permite registrar un número como devuelto ni agregar
+   notas a un pedido existente (backlog).
+
+## Regla para cualquier confirmación de transferencia
+
+Antes de tocar **Confirmar pago recibido** en el panel, con cualquier pedido:
+
+- El número de operación **no tiene que estar en la lista de transferencias devueltas**.
+  Si está, no se confirma: es una transferencia que ya se devolvió.
+- Si el titular de la cuenta de origen no es la clienta, preguntarle y, ante la duda,
+  escribirle a Dante.
 
 ## Cuándo NO usarlo
 
@@ -69,6 +88,6 @@ Escribirle a Dante y decidir caso por caso si:
   revisión): se confirma desde el panel como siempre; este procedimiento no aplica.
 - El **monto no coincide** y la clienta no lo explica.
 - La **cuenta de origen no es de la clienta** (otro titular) y ella pide la
-  devolución a otra cuenta.
+  devolución a otra cuenta, o pide la mercadería y no explica de quién es la cuenta.
 - La transferencia **ya se usó para confirmar otro pedido** (el panel lo rechaza con
   el número de operación repetido).
