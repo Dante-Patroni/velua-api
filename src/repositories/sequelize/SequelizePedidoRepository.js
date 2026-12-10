@@ -72,7 +72,8 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
     const SELECT = { type: sequelize.QueryTypes.SELECT, transaction: this.t };
 
     const variantes = await sequelize.query(
-      `SELECT id, nombre, sku, precio, stock, activa, producto_id AS productoId
+      `SELECT id, nombre, sku, precio, precio_anterior AS precioAnterior, stock, activa,
+              producto_id AS productoId
          FROM variantes
         WHERE id IN (:ids)
         ORDER BY id ASC

@@ -7,6 +7,8 @@ const variante = (cambios = {}) => ({
   id: 1,
   nombre: "100 g",
   precio: "8500.00",
+  // null: sin oferta. undefined sería «el repositorio no lo trajo» y corta la cotización.
+  precioAnterior: null,
   stock: 20,
   activa: true,
   productoId: 1,
@@ -266,6 +268,95 @@ describe("Cotizador", () => {
       });
 
       expect(r.totales.ajusteMedioPago).toBe("0.00");
+    });
+  });
+
+  /**
+   * Premisa de Ofertas del PLAN, decidida con la dueña: un producto en oferta
+   * tiene el mismo precio con cualquier medio de pago; el descuento por
+   * transferencia o efectivo no se le suma.
+   */
+  describe("ofertas: el descuento por medio de pago no se suma", () => {
+    const enOferta = (cambios = {}) =>
+      variante({ id: 2, nombre: "Navidad", precio: "6000.00", precioAnterior: "8000.00", ...cambios });
+    const TODO_HABILITADO = { mercadopago: true, transferencia: true, efectivo: true };
+    const servicioCon = (variantes, zonas = []) =>
+      new Cotizador(repositorioCon(variantes, zonas), {
+        descuentoTransferencia: 10,
+        descuentoEfectivo: 15,
+        mediosDisponibles: TODO_HABILITADO,
+      });
+
+    it("un carrito solo con ofertas paga lo mismo con transferencia que con Mercado Pago", async () => {
+      const r = await servicioCon([enOferta()]).cotizar({
+        items: [{ varianteId: 2, cantidad: 2 }],
+        medioPago: "transferencia",
+      });
+
+      expect(r.totales.ajusteMedioPago).toBe("0.00");
+      expect(r.totales.total).toBe("12000.00");
+      expect(r.mediosPago.transferencia.total).toBe(r.mediosPago.mercadopago.total);
+    });
+
+    it("en un carrito mixto, descuenta solo sobre lo que no está en oferta", async () => {
+      const r = await servicioCon([variante(), enOferta()]).cotizar({
+        items: [
+          { varianteId: 1, cantidad: 1 },
+          { varianteId: 2, cantidad: 1 },
+        ],
+        medioPago: "transferencia",
+      });
+
+      // 8500 sin oferta → 10 % = 850; los 6000 en oferta no descuentan.
+      expect(r.totales.subtotal).toBe("14500.00");
+      expect(r.totales.ajusteMedioPago).toBe("850.00");
+      expect(r.totales.total).toBe("13650.00");
+    });
+
+    it("los totales de cada medio usan la misma regla (también el efectivo del panel)", async () => {
+      const r = await servicioCon([variante(), enOferta()]).cotizar({
+        items: [
+          { varianteId: 1, cantidad: 1 },
+          { varianteId: 2, cantidad: 1 },
+        ],
+        incluirEfectivo: true,
+      });
+
+      expect(r.mediosPago).toEqual({
+        mercadopago: { disponible: true, total: "14500.00" },
+        transferencia: { disponible: true, total: "13650.00" },
+        efectivo: { disponible: true, total: "13225.00" },
+      });
+    });
+
+    it.each([
+      ["sin precio anterior", { precioAnterior: null }],
+      ["con precio anterior igual al actual", { precioAnterior: "6000.00" }],
+      ["con precio anterior menor al actual", { precioAnterior: "5000.00" }],
+    ])("una variante %s no cuenta como oferta: descuenta", async (_caso, cambios) => {
+      const r = await servicioCon([enOferta(cambios)]).cotizar({
+        items: [{ varianteId: 2, cantidad: 1 }],
+        medioPago: "transferencia",
+      });
+
+      expect(r.totales.ajusteMedioPago).toBe("600.00");
+    });
+
+    it("el envío gratis se decide sobre lo que efectivamente se paga", async () => {
+      // Umbral 12000: con la oferta sin descuento, 12000 llega; si se descontara, no.
+      const servicio = new Cotizador(
+        repositorioCon([enOferta()], [zona({ id: 1, costo: "6500.00" })]),
+        { descuentoTransferencia: 10, umbralEnvioGratis: "12000" }
+      );
+
+      const r = await servicio.cotizar({
+        items: [{ varianteId: 2, cantidad: 2 }],
+        zonaEnvioId: 1,
+        medioPago: "transferencia",
+      });
+
+      expect(r.totales.costoEnvio).toBe("0.00");
+      expect(r.totales.total).toBe("12000.00");
     });
   });
 
@@ -869,5 +960,42 @@ describe("Cotizador: avisos públicos (sin detalle interno)", () => {
       { varianteId: 2, motivo: AVISOS.VARIANTE_INACTIVA, producto: SECRETO },
       { varianteId: 2, motivo: AVISOS.PRODUCTO_INACTIVO, producto: SECRETO },
     ]);
+  });
+});
+
+/**
+ * Los tests de arriba usan un repositorio simulado. Si un repositorio real dejara
+ * de traer precio_anterior, toda variante parecería sin oferta y el descuento se
+ * sumaría a las ofertas sin que nada falle. Los dos caminos que alimentan al
+ * cotizador (cotizar y crear el pedido) lo tienen que pedir.
+ */
+describe("precio anterior que no llegó", () => {
+  it("undefined corta la cotización: no se toma como «sin oferta»", async () => {
+    const sinElDato = variante();
+    delete sinElDato.precioAnterior;
+    const servicio = new Cotizador(repositorioCon([sinElDato]), { descuentoTransferencia: 10 });
+
+    await expect(
+      servicio.cotizar({ items: [{ varianteId: 1, cantidad: 1 }], medioPago: "transferencia" })
+    ).rejects.toThrow("DATOS_DE_VENTA_INCOMPLETOS");
+  });
+});
+
+describe("los repositorios traen el precio anterior", () => {
+  const fs = require("fs");
+  const path = require("path");
+  const leer = (archivo) =>
+    fs.readFileSync(path.join(__dirname, "../../src/repositories/sequelize", archivo), "utf8");
+
+  it("el de cotización lo incluye en los atributos de la variante", () => {
+    expect(leer("SequelizeCotizacionRepository.js")).toMatch(
+      /attributes: \[[^\]]*"precioAnterior"[^\]]*"stock"/
+    );
+  });
+
+  it("el del checkout lo incluye en la consulta con bloqueo", () => {
+    expect(leer("SequelizePedidoRepository.js")).toMatch(
+      /SELECT id, nombre, sku, precio, precio_anterior AS precioAnterior, stock/
+    );
   });
 });

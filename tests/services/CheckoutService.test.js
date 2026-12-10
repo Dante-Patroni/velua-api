@@ -13,6 +13,7 @@ const variante = (cambios = {}) => ({
   nombre: "100 g",
   sku: "VEL-ECLAT-NOIR",
   precio: "8500.00",
+  precioAnterior: null,
   stock: 10,
   activa: true,
   productoId: 1,

@@ -353,6 +353,7 @@ describe("crearPedido, con la transacción real", () => {
             nombre: "100 g",
             sku: "SKU-1",
             precio: "8500.00",
+            precioAnterior: null,
             stock: 10,
             activa: true,
             productoId: 1,
