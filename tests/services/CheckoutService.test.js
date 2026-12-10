@@ -1316,18 +1316,20 @@ describe("cupo de transferencias sin pagar (H3 de la t46)", () => {
 
   it("con Mercado Pago no se toma ni se cuenta el cupo, aunque esté lleno", async () => {
     const repo = crearRepositorio({ pedidos: [sinPagar(), sinPagar(), sinPagar()] });
+    // Sin procesador: la preferencia falla después del commit y el pedido queda en
+    // pie (urlPago null). Logger silencioso para no ensuciar la salida.
     const servicio = new CheckoutService(
       repo,
       { transferenciaHabilitada: true, transferenciaPendientesMax: 3 },
       () => AHORA,
-      {
-        configurado: true,
-        crearPreferencia: jest.fn(async () => ({ url: "https://www.mercadopago.com.ar/x" })),
-      }
+      null,
+      { error: jest.fn(), warn: jest.fn() }
     );
 
-    await servicio.crearPedido(entrada({ medioPago: "mercadopago" })).catch(() => {});
+    const r = await servicio.crearPedido(entrada({ medioPago: "mercadopago" }));
 
+    expect(r.medioPago).toBe("mercadopago");
+    expect(repo.estado.pedidos).toHaveLength(4);
     expect(repo.tx.tomarCupoTransferencia).not.toHaveBeenCalled();
     expect(repo.tx.contarTransferenciasSinPagar).not.toHaveBeenCalled();
   });
