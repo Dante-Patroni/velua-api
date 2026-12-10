@@ -7,19 +7,27 @@
  *
  * - `X-Content-Type-Options: nosniff`: el navegador respeta el `Content-Type`.
  *   Un JSON con texto de una clienta nunca se interpreta como HTML o script.
- * - `X-Frame-Options: DENY`: ninguna respuesta de la API se puede mostrar
- *   dentro de un `<iframe>` de otro sitio.
+ * - `Content-Security-Policy: frame-ancestors 'none'`: ninguna respuesta de la
+ *   API se puede mostrar dentro de un marco (`<iframe>`, `<object>`) de ningún
+ *   sitio. Es la forma vigente de lo que hace `X-Frame-Options`.
+ * - `X-Frame-Options: DENY`: lo mismo para navegadores que no entienden
+ *   `frame-ancestors` (encabezado heredado; se mantiene por compatibilidad).
  * - `Referrer-Policy: no-referrer`: si alguna vez una respuesta de la API lleva
  *   a otro sitio, no le pasa la URL de la API (que puede incluir un número de
  *   pedido).
  *
- * No incluye CSP: no hay HTML que proteger, y en desarrollo bloquearía la
- * documentación interactiva (`/api-docs`). Tampoco HSTS: lo decide el borde de
- * Railway, que es el que termina TLS (se verifica con `curl -I`, caso D1 de la
- * t46).
+ * La CSP tiene solo `frame-ancestors`: no limita scripts ni estilos, así que
+ * la documentación interactiva de desarrollo (`/api-docs`) sigue funcionando.
+ * Una política completa no aporta en una API que no sirve HTML. HSTS queda para
+ * el borde de Railway, que es el que termina TLS: se verifica con `curl -I`
+ * (caso D1 de la t46) y, si no está, se agrega acá.
+ *
+ * `Cache-Control: no-store` ya lo pone `crearAuthMiddleware` en toda respuesta
+ * con sesión; el de las rutas públicas va en otro PR.
  */
 const ENCABEZADOS = Object.freeze({
   "X-Content-Type-Options": "nosniff",
+  "Content-Security-Policy": "frame-ancestors 'none'",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "no-referrer",
 });

@@ -1,7 +1,7 @@
 const { encabezadosSeguridad, ENCABEZADOS } = require("../../src/middlewares/encabezadosSeguridad");
 
 describe("encabezadosSeguridad", () => {
-  it("pone los tres encabezados y sigue", () => {
+  it("pone los cuatro encabezados y sigue", () => {
     const puestos = {};
     const res = { setHeader: (nombre, valor) => (puestos[nombre] = valor) };
     const next = jest.fn();
@@ -10,6 +10,7 @@ describe("encabezadosSeguridad", () => {
 
     expect(puestos).toEqual({
       "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "frame-ancestors 'none'",
       "X-Frame-Options": "DENY",
       "Referrer-Policy": "no-referrer",
     });
@@ -49,6 +50,7 @@ describe("encabezados en la app", () => {
   const esperarEncabezados = (respuesta) => {
     expect(respuesta.headers.get("x-powered-by")).toBeNull();
     expect(respuesta.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(respuesta.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
     expect(respuesta.headers.get("x-frame-options")).toBe("DENY");
     expect(respuesta.headers.get("referrer-policy")).toBe("no-referrer");
   };
