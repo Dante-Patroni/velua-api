@@ -6,6 +6,7 @@ const SequelizeCotizacionRepository = require("../repositories/sequelize/Sequeli
 const { Cotizador, TOPE_ITEMS } = require("../services/cotizador");
 const CotizacionController = require("../controllers/CotizacionController");
 const { manejarErroresValidacion } = require("../middlewares/validacion");
+const { cacheRevalidable } = require("../middlewares/cacheRevalidable");
 const { configTransferencia } = require("../config/transferencia");
 const { procesadorPagos } = require("../pagos/procesadorCompartido");
 
@@ -126,6 +127,6 @@ router.post("/cotizar", validarCotizacion, controller.cotizar);
  *                   items:
  *                     $ref: '#/components/schemas/ZonaEnvio'
  */
-router.get("/zonas-envio", controller.listarZonas);
+router.get("/zonas-envio", cacheRevalidable, controller.listarZonas);
 
 module.exports = router;

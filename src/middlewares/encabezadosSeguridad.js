@@ -15,6 +15,10 @@
  * - `Referrer-Policy: no-referrer`: si alguna vez una respuesta de la API lleva
  *   a otro sitio, no le pasa la URL de la API (que puede incluir un número de
  *   pedido).
+ * - `Cache-Control: no-store`: ni el navegador ni un proxy guardan la
+ *   respuesta. Es el valor por defecto de toda ruta, incluidas las públicas con
+ *   datos de una persona (`GET /pedidos/:numero`). Las que pueden guardarse (el
+ *   catálogo) lo cambian con `cacheRevalidable`, de a una y a propósito.
  * - `Strict-Transport-Security: max-age=31536000`: el navegador que ya habló
  *   con la API por HTTPS no vuelve a intentar HTTP durante un año, ni acepta
  *   saltear un certificado inválido. El borde de Railway no lo manda (verificado
@@ -25,8 +29,8 @@
  * la documentación interactiva de desarrollo (`/api-docs`) sigue funcionando.
  * Una política completa no aporta en una API que no sirve HTML.
  *
- * `Cache-Control: no-store` ya lo pone `crearAuthMiddleware` en toda respuesta
- * con sesión; el de las rutas públicas va en otro PR.
+ * `crearAuthMiddleware` también pone `no-store` en toda respuesta con sesión:
+ * queda como segunda línea, por si alguna vez una ruta del panel cambia el valor.
  */
 const ENCABEZADOS = Object.freeze({
   "X-Content-Type-Options": "nosniff",
@@ -34,6 +38,7 @@ const ENCABEZADOS = Object.freeze({
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "no-referrer",
   "Strict-Transport-Security": "max-age=31536000",
+  "Cache-Control": "no-store",
 });
 
 /**
