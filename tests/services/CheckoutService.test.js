@@ -1352,8 +1352,11 @@ describe("cupo de transferencias sin pagar (H3 de la t46)", () => {
     expect(Math.min(...otras)).toBeGreaterThan(contar);
   });
 
-  it("sin el tope en la configuración, usa el valor por defecto (3)", async () => {
-    const repo = crearRepositorio({ pedidos: [sinPagar(), sinPagar(), sinPagar()] });
+  it("sin el tope en la configuración del servicio, usa TRANSFERENCIA_PENDIENTES_MAX", async () => {
+    // El valor sale del entorno (en el CI es 50): el test no puede suponer 3.
+    const { cupoTransferencia } = require("../../src/config/transferencia");
+    const lleno = Array.from({ length: cupoTransferencia.maximo }, () => sinPagar());
+    const repo = crearRepositorio({ pedidos: lleno });
 
     await expect(
       servicioCon(repo).crearPedido(entrada({ medioPago: "transferencia" }))
