@@ -208,7 +208,17 @@ class Cotizador {
     const descuentoCupon = 0;
     const base = subtotal - descuentoCupon;
 
-    const ajustePago = medios.includes(medioPago) ? this.#ajustePorMedioDePago(base, medioPago) : 0;
+    // El descuento por medio de pago no se suma a una oferta (premisa de Ofertas
+    // del PLAN, decidida con la dueña): un producto en oferta tiene el mismo
+    // precio con cualquier medio. Se calcula solo sobre lo que no está en oferta.
+    // Cuando haya cupones, habrá que decidir cómo se reparten entre las dos partes.
+    const baseDelMedio = lineas
+      .filter((l) => !l.enOferta)
+      .reduce((suma, l) => suma + l.subtotalCentavos, 0);
+
+    const ajustePago = medios.includes(medioPago)
+      ? this.#ajustePorMedioDePago(baseDelMedio, medioPago)
+      : 0;
     const conDescuentos = base - ajustePago;
 
     const zona = await this.#buscarZona(zonaEnvioId);
@@ -220,7 +230,7 @@ class Cotizador {
     const mediosPago = Object.fromEntries(
       medios.map((medio) => {
         if (!this.mediosDisponibles[medio]) return [medio, { disponible: false, total: null }];
-        const conDescuentoDelMedio = base - this.#ajustePorMedioDePago(base, medio);
+        const conDescuentoDelMedio = base - this.#ajustePorMedioDePago(baseDelMedio, medio);
         const envioDelMedio = this.#calcularEnvio(zona, conDescuentoDelMedio);
         const totalDelMedio = redondearAlPeso(conDescuentoDelMedio + envioDelMedio.costoCentavos);
         return [medio, { disponible: true, total: aImporte(totalDelMedio) }];
@@ -358,6 +368,12 @@ class Cotizador {
       }
 
       const precioCentavos = aCentavos(variante.precio);
+      // En oferta: tiene precio anterior y es mayor que el actual (el panel ya lo
+      // exige al cargarlo; acá se vuelve a mirar por si el dato viene mal).
+      const enOferta =
+        variante.precioAnterior !== null &&
+        variante.precioAnterior !== undefined &&
+        aCentavos(variante.precioAnterior) > precioCentavos;
 
         lineas.push({
         varianteId,
@@ -368,6 +384,7 @@ class Cotizador {
         cantidad,
         precioCentavos,
         subtotalCentavos: precioCentavos * cantidad,
+        enOferta,
       });
     }
 

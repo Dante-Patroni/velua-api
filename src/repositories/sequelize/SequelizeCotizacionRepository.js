@@ -32,7 +32,9 @@ class SequelizeCotizacionRepository extends CotizacionRepository {
 
     const variantes = await this.models.Variante.findAll({
       where: { id: { [Op.in]: ids } },
-      attributes: ["id", "nombre", "precio", "stock", "activa", "productoId"],
+      // precioAnterior: si está, la variante está en oferta y el descuento por
+      // medio de pago no se le suma (premisa de Ofertas del PLAN).
+      attributes: ["id", "nombre", "precio", "precioAnterior", "stock", "activa", "productoId"],
       include: [
         {
           model: this.models.Producto,
