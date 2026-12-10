@@ -1885,7 +1885,7 @@
           },
           "avisoVencido": {
             "type": "boolean",
-            "description": "true si la clienta avisó que transfirió, pasaron las 72 horas del aviso y el pago no se confirmó ni se canceló: espera la decisión de la dueña. El job no cancela estos pedidos. Lo calcula la API: no usar el reloj del navegador."
+            "description": "true si la clienta avisó que transfirió, pasó el plazo del aviso (TRANSFERENCIA_AVISO_HORAS, 24 horas por defecto) y el pago no se confirmó ni se canceló: espera la decisión de la dueña. El job no cancela estos pedidos. Lo calcula la API: no usar el reloj del navegador."
           },
           "revisionPagoDesde": {
             "type": "string",
@@ -1975,7 +1975,7 @@
           },
           "avisoVencido": {
             "type": "boolean",
-            "description": "true si la clienta avisó que transfirió, pasaron las 72 horas del aviso y el pago no se confirmó ni se canceló: espera la decisión de la dueña. El job no cancela estos pedidos. Lo calcula la API: no usar el reloj del navegador."
+            "description": "true si la clienta avisó que transfirió, pasó el plazo del aviso (TRANSFERENCIA_AVISO_HORAS, 24 horas por defecto) y el pago no se confirmó ni se canceló: espera la decisión de la dueña. El job no cancela estos pedidos. Lo calcula la API: no usar el reloj del navegador."
           },
           "revisionPagoDesde": {
             "type": "string",
@@ -2884,7 +2884,7 @@
           "Pedidos"
         ],
         "summary": "Crear un pedido",
-        "description": "Convierte el carrito en un pedido con el stock apartado. Todo pasa en una transaccion: si algo falla, no queda nada.\n\nEs mas estricto que /cotizar: **nunca cobra algo distinto de lo que la clienta vio**. Si algo del carrito cambio (stock, producto despublicado, tope), responde CARRITO_DESACTUALIZADO. Si el total no coincide con `totalEsperado`, responde TOTAL_CAMBIO. En los dos casos el frontend tiene que volver a cotizar y mostrarle a la clienta que cambio.\n\nEl stock queda apartado 1 hora con Mercado Pago y 24 horas con transferencia. Limitado a 10 pedidos por hora por IP: crear pedidos aparta stock, y sin limite alguien podria agotar el catalogo con pedidos falsos.\n",
+        "description": "Convierte el carrito en un pedido con el stock apartado. Todo pasa en una transaccion: si algo falla, no queda nada.\n\nEs mas estricto que /cotizar: **nunca cobra algo distinto de lo que la clienta vio**. Si algo del carrito cambio (stock, producto despublicado, tope), responde CARRITO_DESACTUALIZADO. Si el total no coincide con `totalEsperado`, responde TOTAL_CAMBIO. En los dos casos el frontend tiene que volver a cotizar y mostrarle a la clienta que cambio.\n\nEl stock queda apartado 1 hora con Mercado Pago y, con transferencia, el plazo configurado (TRANSFERENCIA_RESERVA_HORAS, 2 horas por defecto); la fecha exacta viene en expiraEn. Limitado a 10 pedidos por hora por IP: crear pedidos aparta stock, y sin limite alguien podria agotar el catalogo con pedidos falsos.\n",
         "requestBody": {
           "required": true,
           "content": {
@@ -3067,7 +3067,7 @@
           "Pedidos"
         ],
         "summary": "Avisar que se hizo la transferencia (\"Ya transferí\")",
-        "description": "Para un pedido por transferencia con el pago pendiente o rechazado y la reserva vigente. Extiende la reserva una sola vez: 72 horas desde el aviso (expiraEn cambia). Si vence sin que la dueña confirme el pago, el pedido no se cancela solo: espera su decisión. No aprueba el pago. Sin cuerpo: el comprobante se manda por WhatsApp. Publico: el numero funciona como llave. Tiene su propio limite, 20 por hora por IP, separado del de crear y pagar.\nRepetir el aviso responde lo mismo y no cambia nada.\n",
+        "description": "Para un pedido por transferencia con el pago pendiente o rechazado y la reserva vigente. Extiende la reserva una sola vez: el plazo configurado desde el aviso (TRANSFERENCIA_AVISO_HORAS, 24 horas por defecto; expiraEn cambia). Si vence sin que la dueña confirme el pago, el pedido no se cancela solo: espera su decisión. No aprueba el pago. Sin cuerpo: el comprobante se manda por WhatsApp. Publico: el numero funciona como llave. Tiene su propio limite, 20 por hora por IP, separado del de crear y pagar.\nRepetir el aviso responde lo mismo y no cambia nada.\n",
         "parameters": [
           {
             "name": "numero",
@@ -4469,7 +4469,7 @@
           {
             "in": "query",
             "name": "avisoVencido",
-            "description": "Solo los pedidos con aviso de transferencia cuyo plazo de 72 horas venció, sin confirmar ni cancelar. Cualquier otro valor que \"true\" es 400.\n",
+            "description": "Solo los pedidos con aviso de transferencia cuyo plazo (TRANSFERENCIA_AVISO_HORAS, 24 horas por defecto) venció, sin confirmar ni cancelar. Cualquier otro valor que \"true\" es 400.\n",
             "schema": {
               "type": "string",
               "enum": [

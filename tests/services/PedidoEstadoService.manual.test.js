@@ -543,23 +543,23 @@ describe("registrarAviso", () => {
     expect(repo.estado.pedidos[0].expiraEn).toEqual(avisado.expiraEn);
   });
 
-  test("el plazo es de 72 horas", () => {
-    expect(PLAZO_AVISO_HORAS).toBe(72);
+  test("el plazo es de 24 horas por defecto (TRANSFERENCIA_AVISO_HORAS sin cargar)", () => {
+    expect(PLAZO_AVISO_HORAS).toBe(24);
   });
 
   test.each([
     ["la clienta", { origen: "cliente" }],
     ["la dueña", { origen: "panel", usuarioId: ADMIN }],
-  ])("el aviso de %s extiende el plazo a 72 horas desde el aviso", async (_caso, aviso) => {
+  ])("el aviso de %s extiende el plazo a 24 horas desde el aviso", async (_caso, aviso) => {
     const repo = crearRepositorio({ pedidos: [porTransferencia()] });
 
     await servicio(repo).registrarAviso(1, aviso);
 
-    expect(repo.estado.pedidos[0].expiraEn).toEqual(new Date(AHORA.getTime() + 72 * HORA));
+    expect(repo.estado.pedidos[0].expiraEn).toEqual(new Date(AHORA.getTime() + 24 * HORA));
     expect(repo.tx.guardarAviso).toHaveBeenCalledWith(
       1,
       AHORA,
-      new Date(AHORA.getTime() + 72 * HORA)
+      new Date(AHORA.getTime() + 24 * HORA)
     );
   });
 
@@ -612,7 +612,7 @@ describe("registrarAviso", () => {
     expect(r.registrado).toBe(true);
     expect(repo.estado.eventos[0]).toMatchObject({ origen: "panel", usuarioId: ADMIN });
     // Decisión de la dueña: el plazo nuevo corre desde su aviso.
-    expect(repo.estado.pedidos[0].expiraEn).toEqual(new Date(AHORA.getTime() + 72 * HORA));
+    expect(repo.estado.pedidos[0].expiraEn).toEqual(new Date(AHORA.getTime() + 24 * HORA));
   });
 
   test.each([

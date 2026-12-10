@@ -6,6 +6,7 @@ const { decidirReintentoMP } = require("./decidirReintentoMP");
 const { estaVencido } = require("./PedidoEstadoService");
 const { encolarParaClienta } = require("./mailsClienta");
 const { encolarParaDuena } = require("./mailsDuena");
+const { plazosTransferencia } = require("../config/transferencia");
 const {
   normalizarVenta,
   validarVentaPanel,
@@ -31,9 +32,14 @@ const LARGO_NUMERO = 6;
 
 /**
  * @description Horas que el stock queda apartado según el medio de pago. Con
- * transferencia, si la clienta avisa que pagó, el pedido deja de vencer.
+ * transferencia, si la clienta avisa que pagó, el plazo se extiende una sola vez
+ * (TRANSFERENCIA_AVISO_HORAS, ver PedidoEstadoService).
  */
-const VENCIMIENTO_HORAS = Object.freeze({ mercadopago: 1, transferencia: 24 });
+const VENCIMIENTO_HORAS = Object.freeze({
+  mercadopago: 1,
+  // Configurable (TRANSFERENCIA_RESERVA_HORAS, 2 por defecto): ver config/transferencia.
+  transferencia: plazosTransferencia.reservaHoras,
+});
 
 const MEDIOS = Object.keys(VENCIMIENTO_HORAS);
 

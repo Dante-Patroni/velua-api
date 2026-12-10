@@ -117,3 +117,71 @@ describe("avisarSiEstaDeshabilitada", () => {
     expect(log.warn).not.toHaveBeenCalled();
   });
 });
+
+describe("leerPlazosTransferencia", () => {
+  const { leerPlazosTransferencia, PLAZOS } = require("../../src/config/transferencia");
+
+  it("sin cargar, usa 2 h de reserva y 24 h de aviso", () => {
+    expect(leerPlazosTransferencia({})).toEqual({
+      valido: true,
+      motivo: null,
+      reservaHoras: 2,
+      avisoHoras: 24,
+    });
+  });
+
+  it("vacío o con espacios es lo mismo que sin cargar", () => {
+    const plazos = leerPlazosTransferencia({
+      TRANSFERENCIA_RESERVA_HORAS: "  ",
+      TRANSFERENCIA_AVISO_HORAS: "",
+    });
+    expect(plazos).toMatchObject({ valido: true, reservaHoras: 2, avisoHoras: 24 });
+  });
+
+  it.each([
+    ["1", "1", 1, 1],
+    ["24", "72", 24, 72],
+    ["4", "48", 4, 48],
+  ])("acepta reserva %s y aviso %s", (reserva, aviso, reservaHoras, avisoHoras) => {
+    expect(
+      leerPlazosTransferencia({
+        TRANSFERENCIA_RESERVA_HORAS: reserva,
+        TRANSFERENCIA_AVISO_HORAS: aviso,
+      })
+    ).toEqual({ valido: true, motivo: null, reservaHoras, avisoHoras });
+  });
+
+  it.each([
+    ["0", "TRANSFERENCIA_RESERVA_HORAS"],
+    ["25", "TRANSFERENCIA_RESERVA_HORAS"],
+    ["2.5", "TRANSFERENCIA_RESERVA_HORAS"],
+    ["2h", "TRANSFERENCIA_RESERVA_HORAS"],
+    ["-1", "TRANSFERENCIA_RESERVA_HORAS"],
+    ["999", "TRANSFERENCIA_RESERVA_HORAS"],
+  ])("una reserva de %s no es válida y nombra %s", (valor, variable) => {
+    const plazos = leerPlazosTransferencia({ TRANSFERENCIA_RESERVA_HORAS: valor });
+    expect(plazos.valido).toBe(false);
+    expect(plazos.motivo).toBe(
+      `${variable} tiene que ser un entero de 1 a ${PLAZOS.reserva.maximo}`
+    );
+    // Los plazos quedan en el valor por defecto: los pedidos existentes siguen con una regla conocida.
+    expect(plazos).toMatchObject({ reservaHoras: 2, avisoHoras: 24 });
+  });
+
+  it.each(["0", "73", "100", "24.0"])("un aviso de %s no es válido", (valor) => {
+    const plazos = leerPlazosTransferencia({ TRANSFERENCIA_AVISO_HORAS: valor });
+    expect(plazos.valido).toBe(false);
+    expect(plazos.motivo).toBe("TRANSFERENCIA_AVISO_HORAS tiene que ser un entero de 1 a 72");
+  });
+
+  it("un plazo inválido apaga la transferencia, con el motivo sin el valor", () => {
+    const config = leerConfigTransferencia(entorno({ TRANSFERENCIA_RESERVA_HORAS: "48" }));
+    expect(config).toMatchObject({ habilitada: false, datos: null });
+    expect(config.motivo).toContain("TRANSFERENCIA_RESERVA_HORAS");
+    expect(config.motivo).not.toContain("48");
+  });
+
+  it("los plazos no se pueden modificar después de leerlos", () => {
+    expect(Object.isFrozen(leerPlazosTransferencia({}))).toBe(true);
+  });
+});

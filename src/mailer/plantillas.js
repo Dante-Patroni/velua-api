@@ -19,6 +19,8 @@
  * - Los enlaces van solo a URL_WEB con rutas fijas, y solo en los mails a la clienta.
  */
 
+const { plazosTransferencia } = require("../config/transferencia");
+
 /** Número de pedido: VEL- y seis caracteres del alfabeto de la tienda. */
 const NUMERO_PEDIDO = /^VEL-[23456789A-HJKMNP-Z]{6}$/;
 
@@ -189,7 +191,7 @@ const CAUSA_REVISION = Object.freeze({
 const SIGUIENTE_PASO = Object.freeze({
   mercadopago: "Cuando Mercado Pago acredite el pago, te avisamos por este medio.",
   transferencia:
-    "Cuando confirmemos tu transferencia, te avisamos por este medio. Hacé una transferencia por cada pedido.",
+    "Después de transferir, tocá «Ya transferí» en la página de tu pedido: así lo seguimos reservando hasta que confirmemos el pago. Cuando lo confirmemos, te avisamos por este medio. Hacé una transferencia por cada pedido.",
 });
 
 /**
@@ -219,7 +221,11 @@ const PLANTILLAS = Object.freeze({
       ...(lineas.length > 0 ? [lineas.join("\n")] : []),
       `Total: ${total}`,
       SIGUIENTE_PASO[d.medioPago] ?? "Te avisamos por este medio cuando se confirme el pago.",
-      ...(vence ? [`Tenés tiempo de pagar hasta el ${vence}.`] : []),
+      ...(vence
+        ? [
+            `Tenés tiempo de pagar y avisar hasta el ${vence}. Si no avisás antes, el pedido se cancela.`,
+          ]
+        : []),
     ]);
   },
 
@@ -359,7 +365,7 @@ const PLANTILLAS = Object.freeze({
   aviso_transferencia_informada: (d) =>
     armarAviso("La clienta avisó que transfirió", [
       `La clienta del pedido ${exigir(d.numero, NUMERO_PEDIDO, "NUMERO_INVALIDO")} avisó que transfirió ${pesos(d.total)}.`,
-      "El aviso de la clienta no prueba el pago: buscá la transferencia en el banco y confirmala desde el panel. El pedido queda reservado por lo menos 72 horas.",
+      `El aviso de la clienta no prueba el pago: buscá la transferencia en el banco y confirmala desde el panel. El pedido queda reservado por lo menos ${plazosTransferencia.avisoHoras} horas, y después espera tu decisión: no se cancela solo.`,
     ]),
 
   /**

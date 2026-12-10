@@ -210,12 +210,12 @@ describe("CheckoutService", () => {
       expect(r.expiraEn.getTime() - AHORA.getTime()).toBe(1 * HORA);
     });
 
-    it("aparta el stock veinticuatro horas con transferencia", async () => {
+    it("aparta el stock dos horas con transferencia (TRANSFERENCIA_RESERVA_HORAS sin cargar)", async () => {
       const repo = crearRepositorio();
 
       const r = await servicioCon(repo).crearPedido(entrada({ medioPago: "transferencia" }));
 
-      expect(r.expiraEn.getTime() - AHORA.getTime()).toBe(24 * HORA);
+      expect(r.expiraEn.getTime() - AHORA.getTime()).toBe(2 * HORA);
     });
   });
 

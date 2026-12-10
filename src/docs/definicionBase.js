@@ -83,7 +83,7 @@ const CAMPOS_PEDIDO_PANEL = {
   avisoVencido: {
     type: "boolean",
     description:
-      "true si la clienta avisó que transfirió, pasaron las 72 horas del aviso y el pago no se confirmó ni se canceló: espera la decisión de la dueña. El job no cancela estos pedidos. Lo calcula la API: no usar el reloj del navegador.",
+      "true si la clienta avisó que transfirió, pasó el plazo del aviso (TRANSFERENCIA_AVISO_HORAS, 24 horas por defecto) y el pago no se confirmó ni se canceló: espera la decisión de la dueña. El job no cancela estos pedidos. Lo calcula la API: no usar el reloj del navegador.",
   },
   revisionPagoDesde: {
     type: "string",

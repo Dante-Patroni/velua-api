@@ -191,8 +191,8 @@ const validarConfirmacionPago = [
  *       - in: query
  *         name: avisoVencido
  *         description: >
- *           Solo los pedidos con aviso de transferencia cuyo plazo de 72 horas
- *           venció, sin confirmar ni cancelar. Cualquier otro valor que "true" es 400.
+ *           Solo los pedidos con aviso de transferencia cuyo plazo (TRANSFERENCIA_AVISO_HORAS,
+ *           24 horas por defecto) venció, sin confirmar ni cancelar. Cualquier otro valor que "true" es 400.
  *         schema:
  *           type: string
  *           enum: ["true"]
