@@ -6,6 +6,7 @@ const SequelizeCatalogoRepository = require("../repositories/sequelize/Sequelize
 const CatalogoService = require("../services/CatalogoService");
 const CatalogoController = require("../controllers/CatalogoController");
 const { manejarErroresValidacion } = require("../middlewares/validacion");
+const { cacheRevalidable } = require("../middlewares/cacheRevalidable");
 
 const router = express.Router();
 
@@ -79,7 +80,7 @@ const validarSlug = [
  *                   items:
  *                     $ref: '#/components/schemas/Categoria'
  */
-router.get("/categorias", catalogoController.listarCategorias);
+router.get("/categorias", cacheRevalidable, catalogoController.listarCategorias);
 
 /**
  * @openapi
@@ -162,7 +163,7 @@ router.get("/categorias", catalogoController.listarCategorias);
  *               details:
  *                 limite: Debe ser un número entre 1 y 50
  */
-router.get("/productos", validarListado, catalogoController.listarProductos);
+router.get("/productos", cacheRevalidable, validarListado, catalogoController.listarProductos);
 
 /**
  * @openapi
@@ -201,6 +202,6 @@ router.get("/productos", validarListado, catalogoController.listarProductos);
  *             example:
  *               error: NO_ENCONTRADO
  */
-router.get("/productos/:slug", validarSlug, catalogoController.obtenerProducto);
+router.get("/productos/:slug", cacheRevalidable, validarSlug, catalogoController.obtenerProducto);
 
 module.exports = router;
