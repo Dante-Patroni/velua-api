@@ -280,6 +280,23 @@ describe("armarMail", () => {
     expect(m.texto).toContain("Hacé una transferencia por cada pedido");
   });
 
+  it("el mail de pedido por transferencia pide tocar «Ya transferí» y avisa que si no se cancela", () => {
+    const m = armarMail("pedido_recibido", DATOS.pedido_recibido, CTX);
+
+    expect(m.texto).toContain("tocá «Ya transferí» en la página de tu pedido");
+    expect(m.texto).toContain("Tenés tiempo de pagar y avisar hasta el 06/12/2026 15:30");
+    expect(m.texto).toContain("Si no avisás antes, el pedido se cancela.");
+  });
+
+  it("el aviso a la dueña dice el plazo configurado, no uno fijo", () => {
+    const { plazosTransferencia } = require("../../src/config/transferencia");
+    const m = armarMail("aviso_transferencia_informada", DATOS.aviso_transferencia_informada, CTX);
+
+    expect(m.texto).toContain(`por lo menos ${plazosTransferencia.avisoHoras} horas`);
+    expect(m.texto).not.toContain("72 horas");
+    expect(m.texto).toContain("no se cancela solo");
+  });
+
   it("pedido enviado: un seguimiento con forma rara no aparece", () => {
     const m = armarMail(
       "pedido_enviado",

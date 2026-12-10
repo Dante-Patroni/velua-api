@@ -73,8 +73,8 @@ avisa a la clienta, y es una decisión de la dueña. Permisos `PAGOS_DEVOLVER` y
 
 **Una transferencia la aprueba solo la dueña.** No hay procesador que avise. El
 aviso de la clienta ("Ya transferí") no cambia el estado de pago: solo frena el
-vencimiento de la reserva. El aviso abre un plazo de 72 horas para que la dueña
-decida; si vence, el pedido no se cancela solo: queda como `avisoVencido` en el
+vencimiento de la reserva. El aviso abre un plazo (TRANSFERENCIA_AVISO_HORAS, 24 horas por defecto
+desde el 10/12; antes 72) para que la dueña decida; si vence, el pedido no se cancela solo: queda como `avisoVencido` en el
 panel (docs/h4-checkout.md, refinamiento del 01/12). El pago pasa a `aprobado` recién cuando la dueña mira el
 banco y lo confirma desde el panel, con el permiso `PAGOS_CONFIRMAR`. Se puede
 confirmar sin aviso previo (la clienta transfirió y no avisó) y con la reserva
@@ -165,7 +165,7 @@ Cada transición ejecuta esto, siempre en este orden, dentro de una transacción
 
 | Transición                             | Stock                                  | Mail al cliente                                                | Mail interno    | Otros                             |
 | -------------------------------------- | -------------------------------------- | -------------------------------------------------------------- | --------------- | --------------------------------- |
-| Creación del pedido                    | **descuenta**                          | Pedido recibido, con instrucciones de pago si es transferencia | Nueva venta     | Fija `expira_en`: 1 h con Mercado Pago, 24 h con transferencia |
+| Creación del pedido                    | **descuenta**                          | Pedido recibido, con instrucciones de pago si es transferencia | Nueva venta     | Fija `expira_en`: 1 h con Mercado Pago; con transferencia, `TRANSFERENCIA_RESERVA_HORAS` (2 h por defecto) |
 | `pendiente` → `aprobado`               | —                                      | Pago confirmado                                                | Pago acreditado | Limpia `expira_en`                |
 | `pendiente` → `rechazado`              | —                                      | Pago rechazado, con link para reintentar                       | —               | —                                 |
 | `pendiente` → `cancelado`              | **repone**                             | Pedido cancelado por falta de pago                             | —               | —                                 |

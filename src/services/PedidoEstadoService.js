@@ -7,6 +7,7 @@ const { encolarParaClienta } = require("./mailsClienta");
 const { encolarParaDuena } = require("./mailsDuena");
 const { normalizarOperacion } = require("../utils/operacionBanco");
 const { aCentavos, aImporte } = require("../utils/dinero");
+const { plazosTransferencia } = require("../config/transferencia");
 
 /**
  * @description Indica si un cambio se le avisa a la dueña: todo lo que no hizo
@@ -39,12 +40,14 @@ const RESULTADOS_PAGO = Object.freeze(["aprobado", "rechazado"]);
 const ORIGENES_AVISO = Object.freeze(["cliente", "panel"]);
 
 /**
- * Plazo que abre el aviso de transferencia: la dueña tiene 72 horas desde el aviso
- * para mirar el banco y decidir. Cubre un fin de semana (un aviso del viernes a la
- * noche vence el lunes a la noche). Es un plazo para decidir, no para cancelar: el
- * job nunca cancela un pedido avisado (ver avisoVencido).
+ * Plazo que abre el aviso de transferencia: cuánto espera el pedido, desde el
+ * aviso, a que la dueña mire el banco y decida. Configurable
+ * (TRANSFERENCIA_AVISO_HORAS, 24 por defecto; antes 72). Es un plazo para
+ * decidir, no para cancelar: el job nunca cancela un pedido avisado (ver
+ * avisoVencido). Al vencer, el pedido pasa a «aviso vencido» y el panel lo
+ * muestra primero; el stock sigue apartado hasta que la dueña decide.
  */
-const PLAZO_AVISO_HORAS = 72;
+const PLAZO_AVISO_HORAS = plazosTransferencia.avisoHoras;
 
 /** Estados de preparación a los que se avanza a mano desde el panel. */
 const AVANCES_PREPARACION = Object.freeze(["en_preparacion", "enviado", "entregado"]);

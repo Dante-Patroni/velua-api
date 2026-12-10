@@ -59,7 +59,9 @@ distintos pueden usar el mismo número de operación.
 - Se reemplaza `mp_notificaciones` por una tabla genérica, `notificaciones_pago`.
 
 - Vencimiento de la reserva distinto según el medio: **1 hora** para Mercado Pago,
-  **24 horas** para transferencia, salvo que la clienta haya informado el pago. Las
+  y para transferencia el plazo de `TRANSFERENCIA_RESERVA_HORAS` (**2 horas** por
+  defecto desde el 10/12; antes 24, ver «Cambio del 10/12» abajo), salvo que la
+  clienta haya informado el pago. Las
   transferencias son inmediatas y funcionan todos los días; el plazo apura a la
   clienta, y el aviso la protege a ella.
 - El job de vencimientos entra en este hito y no en H5: sin él, cada checkout
@@ -188,6 +190,7 @@ Hay tres hechos distintos: la clienta **hizo el pedido**, la clienta **avisó qu
 - **Un comprobante no es un pago.** Una captura se falsifica en un minuto. El comprobante solo frena el vencimiento; el pago se confirma mirando el banco.
 - **El aviso frena el vencimiento.** Riesgo aceptado: alguien puede crear pedidos por transferencia y avisarlos para retener stock. Se limita con el tope de pedidos por hora por IP, con la vista de pedidos avisados en el panel y, más adelante, con el mail a la dueña (t11). La alternativa, que el job cancele los pedidos avisados, puede cancelar un pedido pagado.
   - **Refinamiento del 01/12 (threat model de pagos, fila 3; aprobado por el mentor de seguridad).** La regla se mantiene: el job nunca cancela un pedido avisado, porque puede estar pagado y cancelar es irreversible. Lo que cambia es que un pedido avisado deja de esperar sin que nadie lo note: el aviso abre un plazo **una sola vez**, de 72 horas desde el aviso (o el plazo que ya tenía, si es mayor). Cuando vence, el pedido queda como `avisoVencido` (calculado, sin columna): el panel lo muestra aparte y arriba, y la dueña decide si confirma o cancela. **El stock sigue apartado hasta esa decisión:** el riesgo aceptado de arriba (retener stock con pedidos avisados) queda mitigado por la visibilidad en el panel y por t11, no cerrado. Criterio: se automatiza lo reversible (marcar, ordenar, avisar); lo irreversible lo decide una persona con la información a la vista. Se apoya en t11 (mail a la dueña con cada aviso), bloqueante para abrir.
+  - **Cambio del 10/12 (hallazgo H3 de la t46, acaparar stock; aprobado por el mentor).** Los dos plazos pasan a ser configurables y más cortos: la reserva sin aviso (`TRANSFERENCIA_RESERVA_HORAS`, 2 h por defecto, de 1 a 24) y la extensión del aviso (`TRANSFERENCIA_AVISO_HORAS`, 24 h por defecto, de 1 a 72). Un valor inválido apaga la transferencia. Diseño: `claude/diseno-h3-cupo-transferencia.md` (proyecto). La regla de fondo no cambia: el aviso extiende una sola vez y el job nunca cancela un pedido avisado.
   - **Alternativa descartada:** que el job cancele los pedidos avisados a las 72 horas. Acota la reserva, pero automatiza una acción irreversible sobre un pedido que puede estar pagado.
   - Los pedidos avisados antes del cambio reciben el mismo plazo, contado desde su aviso (migración `20261201000001`).
 - **"Ya transferí" solo funciona antes del vencimiento, y es idempotente:** un segundo aviso no agrega otro evento ni vuelve a mover el plazo.

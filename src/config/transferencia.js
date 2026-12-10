@@ -10,6 +10,60 @@ const CBU_VALIDO = /^\d{22}$/;
 /** Tope de cordura del descuento: un valor mayor es casi seguro un error de tipeo. */
 const DESCUENTO_MAXIMO = 20;
 
+/**
+ * Plazos de la transferencia en la tienda, en horas. Son configurables porque
+ * dependen del negocio, pero tienen un valor por defecto seguro y un rango: un
+ * plazo largo deja el stock apartado con pedidos que nadie paga (hallazgo H3 de
+ * la t46). Una transferencia a un CVU llega en minutos.
+ * - reserva: cuánto queda apartado el stock de un pedido nuevo sin aviso.
+ * - aviso: cuánto se extiende, una sola vez, cuando la clienta toca «Ya transferí».
+ */
+const PLAZOS = Object.freeze({
+  reserva: Object.freeze({ variable: "TRANSFERENCIA_RESERVA_HORAS", porDefecto: 2, maximo: 24 }),
+  aviso: Object.freeze({ variable: "TRANSFERENCIA_AVISO_HORAS", porDefecto: 24, maximo: 72 }),
+});
+
+/**
+ * @description Lee un plazo en horas: ausente o vacío es el valor por defecto;
+ * si no, un entero de 1 al máximo. Nada de decimales ni de "2h".
+ * @param {Object} env - Variables de entorno.
+ * @param {{variable: string, porDefecto: number, maximo: number}} plazo - Cuál leer.
+ * @returns {{valido: boolean, horas: number, motivo: string|null}} El resultado.
+ */
+const leerPlazo = (env, { variable, porDefecto, maximo }) => {
+  const texto = String(env[variable] ?? "").trim();
+  if (texto === "") return { valido: true, horas: porDefecto, motivo: null };
+  if (!/^\d{1,2}$/.test(texto) || Number(texto) < 1 || Number(texto) > maximo) {
+    return {
+      valido: false,
+      horas: porDefecto,
+      motivo: `${variable} tiene que ser un entero de 1 a ${maximo}`,
+    };
+  }
+  return { valido: true, horas: Number(texto), motivo: null };
+};
+
+/**
+ * @description Lee y valida los dos plazos. Si alguno no es válido, el motivo
+ * nombra la variable (nunca el valor) y los plazos quedan en su valor por
+ * defecto: así los pedidos que ya existen siguen con una regla conocida, y la
+ * transferencia nueva se apaga (leerConfigTransferencia).
+ * @param {Object} [env] - Variables de entorno. Se puede pasar para probar.
+ * @returns {Readonly<{valido: boolean, motivo: string|null, reservaHoras: number,
+ *   avisoHoras: number}>} Los plazos, congelados.
+ */
+function leerPlazosTransferencia(env = process.env) {
+  const reserva = leerPlazo(env, PLAZOS.reserva);
+  const aviso = leerPlazo(env, PLAZOS.aviso);
+  const motivo = reserva.motivo ?? aviso.motivo;
+  return Object.freeze({
+    valido: motivo === null,
+    motivo,
+    reservaHoras: motivo === null ? reserva.horas : PLAZOS.reserva.porDefecto,
+    avisoHoras: motivo === null ? aviso.horas : PLAZOS.aviso.porDefecto,
+  });
+}
+
 /** Motivo cuando el descuento no es válido. Nombra la variable, nunca el valor. */
 const MOTIVO_DESCUENTO = `DESCUENTO_TRANSFERENCIA tiene que ser un entero de 0 a ${DESCUENTO_MAXIMO}`;
 
@@ -62,6 +116,11 @@ function leerConfigTransferencia(env = process.env) {
 
   const { valido, descuento } = leerDescuento(env);
   if (!valido) return deshabilitada(MOTIVO_DESCUENTO);
+
+  // Un plazo mal configurado apaga la transferencia (falla cerrado): no se abre
+  // la tienda con una reserva distinta de la que se decidió.
+  const plazos = leerPlazosTransferencia(env);
+  if (!plazos.valido) return deshabilitada(plazos.motivo);
 
   return Object.freeze({
     habilitada: true,
@@ -120,15 +179,25 @@ const avisarSiEstaDeshabilitadaEnPanel = (config, logger = console) => {
  */
 const configTransferencia = leerConfigTransferencia();
 
+/**
+ * Los plazos, leídos una sola vez. Los usan el checkout (reserva) y el aviso de
+ * la clienta (extensión), también con la transferencia apagada: un pedido que ya
+ * existe sigue con la regla por defecto.
+ */
+const plazosTransferencia = leerPlazosTransferencia();
+
 /** La del panel, leída una sola vez. La usa la ruta de ventas (PR 3e). */
 const configTransferenciaEnPanel = leerTransferenciaEnPanel();
 
 module.exports = {
   leerConfigTransferencia,
   leerTransferenciaEnPanel,
+  leerPlazosTransferencia,
   avisarSiEstaDeshabilitada,
   avisarSiEstaDeshabilitadaEnPanel,
   configTransferencia,
   configTransferenciaEnPanel,
+  plazosTransferencia,
+  PLAZOS,
   DESCUENTO_MAXIMO,
 };

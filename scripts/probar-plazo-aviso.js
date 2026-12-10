@@ -2,7 +2,9 @@
  * Prueba con MySQL real del plazo del aviso de transferencia (threat model, fila 3).
  *
  * 1. Dos "Ya transferí" simultáneos sobre el mismo pedido: se registra uno solo,
- *    con un solo evento, y el plazo queda en aviso + 72 horas (se extiende una vez).
+ *    con un solo evento, y el plazo queda en aviso + PLAZO_AVISO_HORAS (24 por
+ *    defecto, TRANSFERENCIA_AVISO_HORAS; se extiende una vez). La API local y
+ *    este script tienen que leer el mismo .env.
  * 2. Con el plazo del aviso vencido, el job no lo encuentra ni lo cancela.
  * 3. El borde exacto: con `expiraEn` igual a "ahora", el filtro del panel (WHERE en
  *    MySQL) y el campo avisoVencido dicen lo mismo, y un segundo antes también.
@@ -54,7 +56,11 @@ try {
 
 const db = require("../src/models");
 const SequelizePedidoRepository = require("../src/repositories/sequelize/SequelizePedidoRepository");
-const { PedidoEstadoService, avisoVencido } = require("../src/services/PedidoEstadoService");
+const {
+  PedidoEstadoService,
+  avisoVencido,
+  PLAZO_AVISO_HORAS,
+} = require("../src/services/PedidoEstadoService");
 const { PedidoAdminService } = require("../src/services/PedidoAdminService");
 const migracion = require("../src/migrations/20261201000001-pedidos-plazo-aviso");
 
@@ -209,14 +215,16 @@ const exigir = (condicion, mensaje) => {
       exigir(eventos === 1, `Vuelta ${vuelta}: ${eventos} eventos de aviso, tenía que haber 1`);
       exigir(pedido.comprobanteInformadoEn !== null, `Vuelta ${vuelta}: el aviso no quedó`);
       // DATETIME guarda segundos: se compara con un segundo de tolerancia.
-      const esperado = pedido.comprobanteInformadoEn.getTime() + 72 * HORA;
+      const esperado = pedido.comprobanteInformadoEn.getTime() + PLAZO_AVISO_HORAS * HORA;
       exigir(
         Math.abs(pedido.expiraEn.getTime() - esperado) <= 1000,
-        `Vuelta ${vuelta}: el plazo no quedó en aviso + 72 h (${pedido.expiraEn.toISOString()})`
+        `Vuelta ${vuelta}: el plazo no quedó en aviso + ${PLAZO_AVISO_HORAS} h (${pedido.expiraEn.toISOString()})`
       );
       ultimo = pedido;
     }
-    console.log(`✓ 1. ${VUELTAS} vueltas de dos avisos simultáneos: uno solo, plazo aviso + 72 h`);
+    console.log(
+      `✓ 1. ${VUELTAS} vueltas de dos avisos simultáneos: uno solo, plazo aviso + ${PLAZO_AVISO_HORAS} h`
+    );
 
     // 2. Con el plazo del aviso vencido, el job no lo encuentra ni lo cancela
     const vencido = new Date(Math.floor((Date.now() - HORA) / 1000) * 1000);
@@ -231,7 +239,9 @@ const exigir = (condicion, mensaje) => {
 
     // 3. El borde exacto: el WHERE de MySQL y el campo con el mismo instante
     const enElBorde = await crearPedido("borde");
-    await enElBorde.update({ comprobanteInformadoEn: new Date(vencido.getTime() - 72 * HORA) });
+    await enElBorde.update({
+      comprobanteInformadoEn: new Date(vencido.getTime() - PLAZO_AVISO_HORAS * HORA),
+    });
     await enElBorde.update({ expiraEn: vencido });
     for (const [caso, ahora, esperado] of [
       ["en el borde", vencido, true],

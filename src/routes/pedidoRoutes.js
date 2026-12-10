@@ -129,8 +129,9 @@ const validarPedido = [
  *       que volver a cotizar y mostrarle a la clienta que cambio.
  *
  *
- *       El stock queda apartado 1 hora con Mercado Pago y 24 horas con
- *       transferencia. Limitado a 10 pedidos por hora por IP: crear pedidos aparta
+ *       El stock queda apartado 1 hora con Mercado Pago y, con transferencia, el
+ *       plazo configurado (TRANSFERENCIA_RESERVA_HORAS, 2 horas por defecto); la
+ *       fecha exacta viene en expiraEn. Limitado a 10 pedidos por hora por IP: crear pedidos aparta
  *       stock, y sin limite alguien podria agotar el catalogo con pedidos falsos.
  *     requestBody:
  *       required: true
@@ -289,8 +290,8 @@ router.post("/pedidos/:numero/pago", limitadorPedidos, controller.iniciarPago);
  *     summary: Avisar que se hizo la transferencia ("Ya transferí")
  *     description: >
  *       Para un pedido por transferencia con el pago pendiente o rechazado y la
- *       reserva vigente. Extiende la reserva una sola vez: 72 horas desde el
- *       aviso (expiraEn cambia). Si vence sin que la dueña confirme el pago, el
+ *       reserva vigente. Extiende la reserva una sola vez: el plazo configurado
+ *       desde el aviso (TRANSFERENCIA_AVISO_HORAS, 24 horas por defecto; expiraEn cambia). Si vence sin que la dueña confirme el pago, el
  *       pedido no se cancela solo: espera su decisión. No aprueba el pago. Sin cuerpo: el comprobante se
  *       manda por WhatsApp. Publico: el numero funciona como llave. Tiene su
  *       propio limite, 20 por hora por IP, separado del de crear y pagar.
