@@ -7,6 +7,8 @@ const variante = (cambios = {}) => ({
   id: 1,
   nombre: "100 g",
   precio: "8500.00",
+  // null: sin oferta. undefined sería «el repositorio no lo trajo» y corta la cotización.
+  precioAnterior: null,
   stock: 20,
   activa: true,
   productoId: 1,
@@ -967,6 +969,18 @@ describe("Cotizador: avisos públicos (sin detalle interno)", () => {
  * sumaría a las ofertas sin que nada falle. Los dos caminos que alimentan al
  * cotizador (cotizar y crear el pedido) lo tienen que pedir.
  */
+describe("precio anterior que no llegó", () => {
+  it("undefined corta la cotización: no se toma como «sin oferta»", async () => {
+    const sinElDato = variante();
+    delete sinElDato.precioAnterior;
+    const servicio = new Cotizador(repositorioCon([sinElDato]), { descuentoTransferencia: 10 });
+
+    await expect(
+      servicio.cotizar({ items: [{ varianteId: 1, cantidad: 1 }], medioPago: "transferencia" })
+    ).rejects.toThrow("DATOS_DE_VENTA_INCOMPLETOS");
+  });
+});
+
 describe("los repositorios traen el precio anterior", () => {
   const fs = require("fs");
   const path = require("path");

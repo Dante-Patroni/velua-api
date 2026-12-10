@@ -122,6 +122,7 @@ describe("CotizacionPanelService con el cotizador real", () => {
     id,
     nombre: "100 g",
     precio,
+    precioAnterior: null,
     stock: 20,
     activa: true,
     productoId: id,

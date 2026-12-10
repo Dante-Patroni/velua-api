@@ -368,12 +368,17 @@ class Cotizador {
       }
 
       const precioCentavos = aCentavos(variante.precio);
+      // Falla segura, igual que disponibleDesde: null es "sin oferta", undefined es
+      // un dato que no llegó (un repositorio que no pidió precio_anterior). Si se
+      // tomara como "sin oferta", el descuento por medio de pago se sumaría a la
+      // oferta en silencio y se cobraría de menos.
+      if (variante.precioAnterior === undefined) {
+        throw new Error("DATOS_DE_VENTA_INCOMPLETOS");
+      }
       // En oferta: tiene precio anterior y es mayor que el actual (el panel ya lo
       // exige al cargarlo; acá se vuelve a mirar por si el dato viene mal).
       const enOferta =
-        variante.precioAnterior !== null &&
-        variante.precioAnterior !== undefined &&
-        aCentavos(variante.precioAnterior) > precioCentavos;
+        variante.precioAnterior !== null && aCentavos(variante.precioAnterior) > precioCentavos;
 
         lineas.push({
         varianteId,
