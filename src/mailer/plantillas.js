@@ -187,6 +187,26 @@ const CAUSA_REVISION = Object.freeze({
   revision: "Los pagos de este pedido necesitan una revisión a mano.",
 });
 
+/**
+ * Origen de la tienda para el enlace: esquema, host y puerto opcional, nada más.
+ * Más estricto que la configuración de URL_WEB (que solo exige que no haya ruta):
+ * acá no entran comillas, @ ni ningún carácter que no sea de un nombre de host.
+ */
+const ORIGEN_WEB = /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/;
+
+/**
+ * @description Enlace a la página del pedido, para volver a avisar o ver el estado.
+ * Va a URL_WEB con la ruta fija `/pedido/` y un número ya validado. Si el origen
+ * no tiene la forma esperada, no hay enlace: el mail sale igual, sin él.
+ * @param {string} numero - Número de pedido validado con NUMERO_PEDIDO.
+ * @param {{urlWeb?: string|null}} ctx - Contexto.
+ * @returns {{texto: string, url: string}|null} El enlace o null.
+ */
+const enlacePedido = (numero, ctx) =>
+  typeof ctx?.urlWeb === "string" && ORIGEN_WEB.test(ctx.urlWeb)
+    ? { texto: "Ver tu pedido", url: `${ctx.urlWeb}/pedido/${numero}` }
+    : null;
+
 /** Cómo sigue el pedido según el medio de pago, en el mail de pedido recibido. */
 const SIGUIENTE_PASO = Object.freeze({
   mercadopago: "Cuando Mercado Pago acredite el pago, te avisamos por este medio.",
@@ -200,11 +220,13 @@ const SIGUIENTE_PASO = Object.freeze({
  */
 const PLANTILLAS = Object.freeze({
   /**
-   * @description La clienta hizo un pedido.
+   * @description La clienta hizo un pedido. Lleva el enlace a la página del
+   * pedido: ahí se toca «Ya transferí» o se ve el estado.
    * @param {Object} d - Datos guardados.
+   * @param {{urlWeb: string|null}} ctx - Contexto.
    * @returns {{asunto: string, html: string, texto: string}} Mail.
    */
-  pedido_recibido: (d) => {
+  pedido_recibido: (d, ctx) => {
     const numero = exigir(d.numero, NUMERO_PEDIDO, "NUMERO_INVALIDO");
     const items = Array.isArray(d.items) ? d.items : [];
     const lineas = items.map((i) => {
@@ -215,18 +237,22 @@ const PLANTILLAS = Object.freeze({
     });
     const total = pesos(d.totales?.total);
     const vence = d.medioPago === "transferencia" ? fechaHora(d.expiraEn) : null;
-    return armar("Recibimos tu pedido", [
-      saludo(d.nombre),
-      `Recibimos tu pedido ${numero}.`,
-      ...(lineas.length > 0 ? [lineas.join("\n")] : []),
-      `Total: ${total}`,
-      SIGUIENTE_PASO[d.medioPago] ?? "Te avisamos por este medio cuando se confirme el pago.",
-      ...(vence
-        ? [
-            `Tenés tiempo de pagar y avisar hasta el ${vence}. Si no avisás antes, el pedido se cancela.`,
-          ]
-        : []),
-    ]);
+    return armar(
+      "Recibimos tu pedido",
+      [
+        saludo(d.nombre),
+        `Recibimos tu pedido ${numero}.`,
+        ...(lineas.length > 0 ? [lineas.join("\n")] : []),
+        `Total: ${total}`,
+        SIGUIENTE_PASO[d.medioPago] ?? "Te avisamos por este medio cuando se confirme el pago.",
+        ...(vence
+          ? [
+              `Tenés tiempo de pagar y avisar hasta el ${vence}. Si no avisás antes, el pedido se cancela.`,
+            ]
+          : []),
+      ],
+      enlacePedido(numero, ctx)
+    );
   },
 
   /**

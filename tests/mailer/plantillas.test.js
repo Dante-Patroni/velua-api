@@ -288,6 +288,70 @@ describe("armarMail", () => {
     expect(m.texto).toContain("Si no avisás antes, el pedido se cancela.");
   });
 
+  describe("enlace a la página del pedido", () => {
+    it("pedido recibido lleva «Ver tu pedido» a URL_WEB/pedido/número, en el HTML y en el texto", () => {
+      const m = armarMail("pedido_recibido", DATOS.pedido_recibido, CTX);
+
+      expect(m.html).toContain('<a href="https://velua.test/pedido/VEL-TV89DE">Ver tu pedido</a>');
+      expect(m.texto).toContain("Ver tu pedido: https://velua.test/pedido/VEL-TV89DE");
+    });
+
+    it("en local, con puerto, también lleva el enlace", () => {
+      const m = armarMail("pedido_recibido", DATOS.pedido_recibido, {
+        ...CTX,
+        urlWeb: "http://localhost:5173",
+      });
+
+      expect(m.texto).toContain("Ver tu pedido: http://localhost:5173/pedido/VEL-TV89DE");
+    });
+
+    it("también con Mercado Pago: la página muestra el estado del pago", () => {
+      const m = armarMail(
+        "pedido_recibido",
+        { ...DATOS.pedido_recibido, medioPago: "mercadopago", expiraEn: null },
+        CTX
+      );
+
+      expect(m.texto).toContain("Ver tu pedido: https://velua.test/pedido/VEL-TV89DE");
+    });
+
+    it.each([
+      ["sin URL_WEB", null],
+      ["con ruta", "https://velua.test/otra"],
+      ["con query", "https://velua.test?x=1"],
+      ["otro esquema", "javascript:alert(1)"],
+      ["con comillas", 'https://velua.test"onmouseover="x'],
+      ["con usuario", "https://velua.test@malo.test"],
+    ])("%s, el mail sale sin enlace", (_caso, urlWeb) => {
+      const m = armarMail("pedido_recibido", DATOS.pedido_recibido, { ...CTX, urlWeb });
+
+      expect(m.html).not.toContain("<a ");
+      expect(m.texto).not.toContain("Ver tu pedido");
+      expect(m.texto).toContain("Recibimos tu pedido VEL-TV89DE.");
+    });
+
+    it("un número con forma rara no llega al enlace: la plantilla lanza antes", () => {
+      expect(() =>
+        armarMail(
+          "pedido_recibido",
+          { ...DATOS.pedido_recibido, numero: "VEL-TV89DE/../admin" },
+          CTX
+        )
+      ).toThrow(ErrorPlantilla);
+    });
+
+    it("los otros mails a la clienta siguen sin enlace", () => {
+      for (const tipo of [
+        "pago_confirmado",
+        "pago_rechazado",
+        "pedido_cancelado",
+        "pedido_enviado",
+      ]) {
+        expect(armarMail(tipo, DATOS[tipo], CTX).html).not.toContain("<a ");
+      }
+    });
+  });
+
   it("el aviso a la dueña dice el plazo configurado, no uno fijo", () => {
     const { plazosTransferencia } = require("../../src/config/transferencia");
     const m = armarMail("aviso_transferencia_informada", DATOS.aviso_transferencia_informada, CTX);
