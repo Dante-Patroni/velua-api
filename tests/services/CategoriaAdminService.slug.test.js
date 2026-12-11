@@ -7,6 +7,12 @@ describe("slugs reservados", () => {
     expect(esSlugReservado("admin")).toBe(true);
   });
 
+  it("las páginas legales de la tienda están reservadas, informacion incluida", () => {
+    for (const slug of ["arrepentimiento", "terminos", "privacidad", "informacion"]) {
+      expect(esSlugReservado(slug)).toBe(true);
+    }
+  });
+
   it("un slug de colección común no está reservado", () => {
     expect(esSlugReservado("art-du-savon")).toBe(false);
   });
