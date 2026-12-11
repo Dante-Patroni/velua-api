@@ -18,6 +18,7 @@ const SLUGS_RESERVADOS = new Set([
   "arrepentimiento",
   "terminos",
   "privacidad",
+  "informacion",
   "cambios",
   "catalogo",
 ]);
