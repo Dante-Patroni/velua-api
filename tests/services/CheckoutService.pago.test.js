@@ -363,6 +363,7 @@ describe("crearPedido, con la transacción real", () => {
               slug: "eclat-noir",
               activo: true,
               disponibleDesde: null,
+              categoriaVisible: true,
             },
           },
         ]),

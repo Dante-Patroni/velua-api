@@ -121,6 +121,9 @@ jobs:
       - name: Registro de cambios del catálogo con MySQL real
         run: node scripts/probar-registro-catalogo.js
 
+      - name: Categoría visible en el catálogo y en la venta con MySQL real
+        run: node scripts/probar-categoria-visible.js
+
       - name: Guarda del sql_mode con MySQL real
         run: node scripts/probar-sql-mode.js
 
