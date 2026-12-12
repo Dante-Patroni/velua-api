@@ -288,6 +288,24 @@ describe("armarMail", () => {
     expect(m.texto).toContain("Si no avisás antes, el pedido se cancela.");
   });
 
+  describe("transferencia sin plazo (venta en persona)", () => {
+    const sinPlazo = { ...DATOS.pedido_recibido, expiraEn: null };
+
+    it("no promete una reserva ni un plazo que no existen", () => {
+      const m = armarMail("pedido_recibido", sinPlazo, CTX);
+
+      expect(m.texto).toContain("tocá «Ya transferí» en la página de tu pedido para avisarnos");
+      expect(m.texto).not.toMatch(/reservando|se cancela|Tenés tiempo/);
+    });
+
+    it("con plazo (tienda), el texto de la reserva no cambia", () => {
+      const m = armarMail("pedido_recibido", DATOS.pedido_recibido, CTX);
+
+      expect(m.texto).toContain("así lo seguimos reservando");
+      expect(m.texto).toContain("Si no avisás antes, el pedido se cancela.");
+    });
+  });
+
   describe("enlace a la página del pedido", () => {
     it("pedido recibido lleva «Ver tu pedido» a URL_WEB/pedido/número, en el HTML y en el texto", () => {
       const m = armarMail("pedido_recibido", DATOS.pedido_recibido, CTX);

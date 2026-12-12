@@ -141,16 +141,23 @@ const avisoVencido = (pedido, ahora) =>
   new Date(pedido.expiraEn).getTime() <= ahora.getTime();
 
 /**
- * @description Plazo de un pedido después del aviso: 72 horas desde el aviso, o el
- * plazo que ya tenía si es mayor. El aviso nunca acorta una reserva.
+ * @description Plazo de un pedido después del aviso: PLAZO_AVISO_HORAS desde el
+ * aviso, o el plazo que ya tenía si es mayor. El aviso nunca acorta una reserva.
+ *
+ * Un pedido **sin plazo** sigue sin plazo: el aviso no crea un vencimiento donde
+ * no lo había. Pasa con las ventas del panel (no vencen: la dueña le da a la
+ * compradora el tiempo que quiera) y con un pedido en revisión (dejó de vencer
+ * hasta que alguien decida). Si el aviso les pusiera un plazo, al pasar quedarían
+ * como «aviso vencido» y empujarían a cancelar una venta ya entregada (revisión
+ * del mentor del 12/12, AT3).
  * @param {Date|string|null} expiraEn - Plazo actual del pedido.
  * @param {Date} ahora - Momento del aviso.
- * @returns {Date} El plazo nuevo.
+ * @returns {Date|null} El plazo nuevo, o null si el pedido no tenía plazo.
  */
 const plazoTrasAviso = (expiraEn, ahora) => {
+  if (!expiraEn) return null;
   const conAviso = ahora.getTime() + PLAZO_AVISO_HORAS * 60 * 60 * 1000;
-  const actual = expiraEn ? new Date(expiraEn).getTime() : Number.NEGATIVE_INFINITY;
-  return new Date(Math.max(conAviso, actual));
+  return new Date(Math.max(conAviso, new Date(expiraEn).getTime()));
 };
 
 /**
