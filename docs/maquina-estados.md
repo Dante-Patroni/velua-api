@@ -226,6 +226,7 @@ el estado.
 | `POST /admin/pedidos/{id}/aviso`           | `PAGOS_CONFIRMAR`   | solo admin       |
 | `POST /admin/pedidos/{id}/pago-confirmado` | `PAGOS_CONFIRMAR`   | solo admin       |
 | `PATCH /admin/pedidos/{id}/medio-pago`     | `PAGOS_CONFIRMAR`   | solo admin       |
+| `POST /admin/pedidos/{id}/cobro-efectivo`  | `PAGOS_CONFIRMAR`   | solo admin       |
 
 **Preparar, despachar y entregar.** Solo `en_preparacion`, `enviado` o `entregado`.
 El seguimiento lleva de 6 a 40 letras, números o guiones (`SEGUIMIENTO_VALIDO`).
@@ -256,6 +257,14 @@ con el mismo estado y el detalle del cambio. **Cambia solo `medio_pago`**: el to
 se acordó en persona y no se recalcula (el repositorio limita el UPDATE con
 `fields`). Al **sacar** de transferencia una venta con aviso, exige `confirmaSinPago`,
 como al cancelar; al volver a transferencia no se pide (no se afirma algo falso).
+
+**Registrar el cobro en efectivo** de una venta en persona que quedó pendiente
+(diseño del 12/12). `pago: pendiente → aprobado`, origen `panel`, con el usuario y el
+detalle «Cobro en efectivo de $ X registrado desde el panel» (X sale del pedido). Solo
+ventas del panel en `efectivo`, sin cancelar. Exige `cobroConfirmado: true` y el
+`totalVisto`: si no coincide con el total, `TOTAL_CAMBIO` y no aprueba. Repetirlo
+responde `YA_COBRADO` sin escribir. Mismos efectos que toda aprobación (mail de pago
+confirmado si hay email; a la dueña no se le avisa lo que hizo ella).
 
 **Registrar el aviso.** Para la clienta que avisa por WhatsApp sin apretar "Ya
 transferí". Mismas reglas que el aviso público (`POST /pedidos/{numero}/comprobante`),

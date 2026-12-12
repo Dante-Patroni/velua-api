@@ -1347,6 +1347,38 @@ module.exports = {
           },
         },
       },
+      CobroEfectivoEntrada: {
+        type: "object",
+        required: ["cobroConfirmado", "totalVisto"],
+        properties: {
+          cobroConfirmado: {
+            type: "boolean",
+            enum: [true],
+            description:
+              "La vendedora afirma que cobró el total en efectivo. Solo vale el booleano true.",
+          },
+          totalVisto: {
+            type: "string",
+            pattern: "^\\d{1,10}\\.\\d{2}$",
+            description:
+              "El total que vio la vendedora en el botón. Tiene que coincidir con el del pedido.",
+            example: "7650.00",
+          },
+        },
+      },
+      CobroEfectivoResultado: {
+        type: "object",
+        required: ["registrado", "numero"],
+        properties: {
+          registrado: { type: "boolean", description: "False si ya estaba cobrada." },
+          numero: { type: "string", example: "VEL-4K7Q2X" },
+          motivo: {
+            type: "string",
+            enum: ["YA_COBRADO"],
+            description: "Solo cuando registrado es false.",
+          },
+        },
+      },
       AvisoRegistrado: {
         type: "object",
         required: ["registrado", "numero"],
