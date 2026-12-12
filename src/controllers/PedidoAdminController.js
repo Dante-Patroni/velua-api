@@ -165,6 +165,28 @@ class PedidoAdminController {
   };
 
   /**
+   * @description Registra el cobro en efectivo de una venta en persona pendiente.
+   * Quién lo hace sale de la sesión, nunca del body.
+   * @param {import("express").Request} req - Request con el id, la confirmación y el total visto.
+   * @param {import("express").Response} res - Response de Express.
+   * @returns {Promise<void>}
+   */
+  registrarCobroEfectivo = async (req, res) => {
+    try {
+      const { id } = matchedData(req, { locations: ["params"] });
+      const { cobroConfirmado, totalVisto } = matchedData(req, { locations: ["body"] });
+      const resultado = await this.estados.registrarCobroEfectivo(id, {
+        usuarioId: req.usuario.id,
+        cobroConfirmado,
+        totalVisto,
+      });
+      res.status(200).json(resultado);
+    } catch (error) {
+      manejarErrorHttp(error, res);
+    }
+  };
+
+  /**
    * @description Confirma que el dinero de una transferencia entró. Quién lo hace
    * sale de la sesión, nunca del body.
    * @param {import("express").Request} req - Request con el id y la verificación.

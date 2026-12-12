@@ -115,6 +115,19 @@ const validarCambioMedio = [
   manejarErroresValidacion,
 ];
 
+// Solo el booleano true y el importe con el formato del contrato (no Number(),
+// que acepta "1e3" o " 7650 "). El servicio vuelve a verificar los dos.
+const validarCobroEfectivo = [
+  idRuta,
+  body("cobroConfirmado")
+    .custom((valor) => valor === true)
+    .withMessage("Hay que confirmar que se cobró en efectivo"),
+  body("totalVisto")
+    .custom((valor) => typeof valor === "string" && /^\d{1,10}\.\d{2}$/.test(valor))
+    .withMessage("totalVisto: importe con dos decimales, como lo muestra el pedido"),
+  manejarErroresValidacion,
+];
+
 // Mismas reglas que el motivo de la cancelación: es texto para el historial.
 const validarResolucionRevision = [
   idRuta,
@@ -568,6 +581,62 @@ router.patch(
   proteger(PERMISOS.PAGOS_CONFIRMAR),
   validarCambioMedio,
   controller.cambiarMedioPago
+);
+
+/**
+ * @openapi
+ * /admin/pedidos/{id}/cobro-efectivo:
+ *   post:
+ *     tags: [Admin - Pedidos]
+ *     summary: Registrar el cobro en efectivo de una venta en persona
+ *     description: >
+ *       Solo el admin (PAGOS_CONFIRMAR). Para una venta del panel en efectivo que
+ *       quedó pendiente y se cobró después. Solo con el pago pendiente y sin
+ *       cancelar. La vendedora confirma el cobro y manda el total que vio
+ *       (totalVisto): si no coincide con el del pedido, responde TOTAL_CAMBIO con
+ *       el total actual y no aprueba. Tiene los mismos efectos que toda
+ *       aprobación: el pago pasa a aprobado, queda un evento con el usuario y el
+ *       total, y se encola el mail de pago confirmado si la compradora tiene
+ *       email. Registrar dos veces no es un error.
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - $ref: '#/components/parameters/IdRuta'
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/CobroEfectivoEntrada'
+ *     responses:
+ *       200:
+ *         description: Cobro registrado, o sin cambios si ya estaba cobrada
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/CobroEfectivoResultado'
+ *       400:
+ *         $ref: '#/components/responses/DatosInvalidos'
+ *       401:
+ *         $ref: '#/components/responses/NoAutorizado'
+ *       403:
+ *         $ref: '#/components/responses/SinPermiso'
+ *       404:
+ *         $ref: '#/components/responses/NoEncontrado'
+ *       409:
+ *         description: >
+ *           PEDIDO_NO_PAGABLE (no es una venta del panel en efectivo, o está
+ *           cancelada), TOTAL_CAMBIO (details.totalActual) o CONFLICTO_REINTENTABLE.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ */
+router.post(
+  "/admin/pedidos/:id/cobro-efectivo",
+  proteger(PERMISOS.PAGOS_CONFIRMAR),
+  validarCobroEfectivo,
+  controller.registrarCobroEfectivo
 );
 
 /**

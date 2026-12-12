@@ -2352,6 +2352,52 @@
           }
         }
       },
+      "CobroEfectivoEntrada": {
+        "type": "object",
+        "required": [
+          "cobroConfirmado",
+          "totalVisto"
+        ],
+        "properties": {
+          "cobroConfirmado": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "La vendedora afirma que cobró el total en efectivo. Solo vale el booleano true."
+          },
+          "totalVisto": {
+            "type": "string",
+            "pattern": "^\\d{1,10}\\.\\d{2}$",
+            "description": "El total que vio la vendedora en el botón. Tiene que coincidir con el del pedido.",
+            "example": "7650.00"
+          }
+        }
+      },
+      "CobroEfectivoResultado": {
+        "type": "object",
+        "required": [
+          "registrado",
+          "numero"
+        ],
+        "properties": {
+          "registrado": {
+            "type": "boolean",
+            "description": "False si ya estaba cobrada."
+          },
+          "numero": {
+            "type": "string",
+            "example": "VEL-4K7Q2X"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "YA_COBRADO"
+            ],
+            "description": "Solo cuando registrado es false."
+          }
+        }
+      },
       "AvisoRegistrado": {
         "type": "object",
         "required": [
@@ -4947,6 +4993,69 @@
           },
           "503": {
             "description": "MEDIO_PAGO_NO_DISPONIBLE (el medio nuevo no está habilitado en el panel).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/pedidos/{id}/cobro-efectivo": {
+      "post": {
+        "tags": [
+          "Admin - Pedidos"
+        ],
+        "summary": "Registrar el cobro en efectivo de una venta en persona",
+        "description": "Solo el admin (PAGOS_CONFIRMAR). Para una venta del panel en efectivo que quedó pendiente y se cobró después. Solo con el pago pendiente y sin cancelar. La vendedora confirma el cobro y manda el total que vio (totalVisto): si no coincide con el del pedido, responde TOTAL_CAMBIO con el total actual y no aprueba. Tiene los mismos efectos que toda aprobación: el pago pasa a aprobado, queda un evento con el usuario y el total, y se encola el mail de pago confirmado si la compradora tiene email. Registrar dos veces no es un error.\n",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdRuta"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CobroEfectivoEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cobro registrado, o sin cambios si ya estaba cobrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CobroEfectivoResultado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/DatosInvalidos"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutorizado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoEncontrado"
+          },
+          "409": {
+            "description": "PEDIDO_NO_PAGABLE (no es una venta del panel en efectivo, o está cancelada), TOTAL_CAMBIO (details.totalActual) o CONFLICTO_REINTENTABLE.\n",
             "content": {
               "application/json": {
                 "schema": {

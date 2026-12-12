@@ -1157,9 +1157,8 @@ class PedidoEstadoService {
    * con el porcentaje del medio nuevo.
    *
    * Después del cambio, el cobro sigue por su camino: «Confirmar pago recibido»
-   * con el número de operación para la transferencia. El efectivo pendiente
-   * todavía no tiene cómo cobrarse (lo agrega el PR siguiente,
-   * POST /admin/pedidos/{id}/cobro-efectivo); hasta entonces solo se cancela.
+   * con el número de operación para la transferencia, y registrarCobroEfectivo
+   * (POST /admin/pedidos/{id}/cobro-efectivo) para el efectivo.
    *
    * @param {number} pedidoId - Id del pedido.
    * @param {Object} cambio - Datos del cambio.
@@ -1234,6 +1233,88 @@ class PedidoEstadoService {
       return { cambiado: true, numero };
     });
 
+    return resultado;
+  }
+
+  /**
+   * @description Registra que la vendedora cobró en efectivo una venta en persona
+   * que había quedado pendiente: le pagaron después de entregar
+   * (`claude/diseno-cobro-venta-en-persona.md`, aprobado con cambios el 12/12).
+   *
+   * Solo ventas del panel en efectivo, con el pago pendiente y sin cancelar. La
+   * vendedora afirma el cobro (`cobroConfirmado` exactamente true) y el importe que
+   * vio en el botón (`totalVisto`): si no coincide con el total del pedido, no
+   * aprueba (TOTAL_CAMBIO, con el total actual). Es la misma idea que la huella de
+   * la transferencia: se aprueba lo que se vio, no lo que hay ahora.
+   *
+   * Usa los efectos de toda aprobación (#aplicarAprobacion): estado, evento con el
+   * usuario y mail de pago confirmado si la compradora tiene email. Como lo hace
+   * la dueña, no se le avisa a ella misma. El total del evento sale del pedido, en
+   * el servidor, nunca del cuerpo de la petición.
+   *
+   * @param {number} pedidoId - Id del pedido.
+   * @param {Object} cobro - Datos del cobro.
+   * @param {number} cobro.usuarioId - Usuario de la sesión.
+   * @param {boolean} cobro.cobroConfirmado - Tiene que ser exactamente true.
+   * @param {string} cobro.totalVisto - Importe que vio la vendedora, "7650.00".
+   * @returns {Promise<{registrado: boolean, numero: string, motivo?: string}>}
+   *   registrado en false si ya estaba cobrada (motivo YA_COBRADO).
+   * @throws {Error} DATOS_INVALIDOS, NO_ENCONTRADO, PEDIDO_NO_PAGABLE, TOTAL_CAMBIO
+   *   (details.totalActual) o CONFLICTO_REINTENTABLE.
+   */
+  async registrarCobroEfectivo(pedidoId, { usuarioId, cobroConfirmado, totalVisto }) {
+    if (!Number.isInteger(usuarioId)) {
+      throw new Error("registrarCobroEfectivo: falta el usuario de la sesión");
+    }
+    if (cobroConfirmado !== true) {
+      throw new Error("DATOS_INVALIDOS");
+    }
+    if (typeof totalVisto !== "string" || !FORMATO_IMPORTE.test(totalVisto)) {
+      throw Object.assign(new Error("DATOS_INVALIDOS"), {
+        details: { totalVisto: "Importe con dos decimales" },
+      });
+    }
+
+    /**
+     * @description Abre la transacción y registra el cobro adentro.
+     * @returns {Promise<Object>} El resultado del cobro.
+     */
+    const cobrar = () =>
+      this.repositorio.transaccion(async (tx) => {
+        const pedido = await tx.bloquearPedido(pedidoId);
+        if (!pedido) {
+          throw new Error("NO_ENCONTRADO");
+        }
+        const { numero } = pedido;
+
+        // Las dos condiciones: el efectivo solo existe en el panel, pero si un día
+        // otro camino lo creara en la tienda, acá igual no se aprueba.
+        if (pedido.medioPago !== "efectivo" || pedido.canal !== "panel") {
+          throw new Error("PEDIDO_NO_PAGABLE");
+        }
+        // Antes que el resto: el doble clic no es un error y no escribe nada.
+        if (pedido.estadoPago === "aprobado") {
+          return { registrado: false, numero, motivo: "YA_COBRADO" };
+        }
+        if (pedido.estadoPago !== "pendiente" || pedido.estadoPedido === "cancelado") {
+          throw new Error("PEDIDO_NO_PAGABLE");
+        }
+        if (aCentavos(totalVisto) !== aCentavos(pedido.total)) {
+          throw Object.assign(new Error("TOTAL_CAMBIO"), {
+            details: { totalActual: aImporte(aCentavos(pedido.total)) },
+          });
+        }
+
+        await this.#aplicarAprobacion(tx, pedido, {
+          origen: "panel",
+          usuarioId,
+          detalle: `Cobro en efectivo de $ ${aImporte(aCentavos(pedido.total))} registrado desde el panel.`,
+        });
+
+        return { registrado: true, numero };
+      });
+
+    const resultado = await this.#conUnReintento(cobrar);
     return resultado;
   }
 

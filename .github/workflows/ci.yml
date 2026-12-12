@@ -115,6 +115,9 @@ jobs:
       - name: Corrección manual de una confirmación (ops/) con MySQL real
         run: node scripts/probar-correccion-confirmacion.js
 
+      - name: Cobro en efectivo de una venta en persona con MySQL real
+        run: node scripts/probar-cobro-efectivo.js
+
       - name: Guarda del sql_mode con MySQL real
         run: node scripts/probar-sql-mode.js
 

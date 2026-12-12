@@ -8354,6 +8354,268 @@
           ]
         },
         {
+          "name": "POST /admin/ventas (efectivo, para cobrar despues)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/ventas",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "ventas"]
+            },
+            "description": "Se cobra en los pasos siguientes: una venta aprobada no se cancela, así que esta unidad queda vendida (la base del CI es nueva en cada corrida). Va después de todas las verificaciones de stock.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"cliente\": { \"nombre\": \"Prueba Newman Cobro\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"en_mano\" },\n  \"medioPago\": \"efectivo\",\n  \"totalEsperado\": \"{{cot_total_efectivo}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const v = pm.response.json();",
+                  "pm.test('En efectivo, pendiente', () => { pm.expect(v.medioPago).to.eql('efectivo'); pm.expect(v.estadoPago).to.eql('pendiente'); });",
+                  "pm.collectionVariables.set('venta_cobro_id', v.id);",
+                  "pm.collectionVariables.set('venta_cobro_total', v.total);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST cobro-efectivo con otro total",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_cobro_id}}/cobro-efectivo",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "pedidos", "{{venta_cobro_id}}", "cobro-efectivo"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cobroConfirmado\": true,\n  \"totalVisto\": \"0.01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Devuelve TOTAL_CAMBIO con el total actual', () => { const r = pm.response.json(); pm.expect(r.error).to.eql('TOTAL_CAMBIO'); pm.expect(r.details.totalActual).to.eql(pm.collectionVariables.get('venta_cobro_total')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST cobro-efectivo con cobroConfirmado como texto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_cobro_id}}/cobro-efectivo",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "pedidos", "{{venta_cobro_id}}", "cobro-efectivo"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cobroConfirmado\": \"true\",\n  \"totalVisto\": \"{{venta_cobro_total}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Señala cobroConfirmado', () => pm.expect(pm.response.json().details).to.have.property('cobroConfirmado'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST cobro-efectivo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_cobro_id}}/cobro-efectivo",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "pedidos", "{{venta_cobro_id}}", "cobro-efectivo"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cobroConfirmado\": true,\n  \"totalVisto\": \"{{venta_cobro_total}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Registra el cobro', () => pm.expect(pm.response.json().registrado).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST cobro-efectivo otra vez (doble clic)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_cobro_id}}/cobro-efectivo",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "pedidos", "{{venta_cobro_id}}", "cobro-efectivo"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cobroConfirmado\": true,\n  \"totalVisto\": \"{{venta_cobro_total}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('No registra de nuevo', () => { const r = pm.response.json(); pm.expect(r.registrado).to.eql(false); pm.expect(r.motivo).to.eql('YA_COBRADO'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/pedidos/{id} de la venta cobrada",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_cobro_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "pedidos", "{{venta_cobro_id}}"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test('Pago aprobado', () => pm.expect(p.estadoPago).to.eql('aprobado'));",
+                  "pm.test('Un solo evento de cobro', () => pm.expect((p.eventos || []).filter((e) => e.estadoNuevo === 'aprobado')).to.have.length(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST cobro-efectivo de una venta cancelada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_efectivo_id}}/cobro-efectivo",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "pedidos", "{{venta_efectivo_id}}", "cobro-efectivo"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cobroConfirmado\": true,\n  \"totalVisto\": \"{{cot_total_efectivo}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Devuelve PEDIDO_NO_PAGABLE', () => pm.expect(pm.response.json().error).to.eql('PEDIDO_NO_PAGABLE'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST /auth/logout (ventas del panel)",
           "request": {
             "method": "POST",
@@ -8491,6 +8753,45 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"entrega\": { \"metodo\": \"en_mano\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Devuelve SIN_PERMISO', () => pm.expect(pm.response.json().error).to.eql('SIN_PERMISO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST cobro-efectivo como operador",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_cobro_id}}/cobro-efectivo",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "pedidos", "{{venta_cobro_id}}", "cobro-efectivo"]
+            },
+            "description": "Directo a la API con la sesión del operador: el control es el 403.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cobroConfirmado\": true,\n  \"totalVisto\": \"{{venta_cobro_total}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
