@@ -16,7 +16,10 @@ const { CAJAS, ORDEN_CAJAS, LIMITES } = require("../../config/paquetes");
  * @typedef {Object} ItemPaquete
  * @property {number} cantidad - Unidades, entero mayor que 0.
  * @property {number|null} pesoGramos - Peso medido de la variante.
- * @property {boolean} esSet - true si es un set (va siempre en la caja grande).
+ * @property {boolean} esSet - true si es un set (va siempre en la caja grande). Tiene
+ *   que ser un booleano: cualquier otro valor es DATOS_INVALIDOS. Influye en el precio
+ *   del envío igual que el peso: cuando exista en la base, lo edita solo quien puede
+ *   editar precios (threat model, fila 26).
  */
 
 /**
@@ -64,7 +67,8 @@ const entra = (caja, jabones, sets) => {
  * @param {ItemPaquete[]} items - Ítems del pedido, con datos del servidor.
  * @param {{cajas?: Object, orden?: string[], limites?: Object}} [config] - Para los tests.
  * @returns {Paquete|PaqueteAConfirmar} El paquete, o por qué hay que confirmarlo a mano.
- * @throws {Error} DATOS_INVALIDOS si no hay ítems o una cantidad no es un entero positivo.
+ * @throws {Error} DATOS_INVALIDOS si no hay ítems, una cantidad no es un entero
+ *   positivo o `esSet` no es un booleano.
  */
 const calcularPaquete = (items, { cajas = CAJAS, orden = ORDEN_CAJAS, limites = LIMITES } = {}) => {
   if (!Array.isArray(items) || items.length === 0) {
@@ -72,6 +76,12 @@ const calcularPaquete = (items, { cajas = CAJAS, orden = ORDEN_CAJAS, limites = 
   }
   for (const item of items) {
     if (!Number.isSafeInteger(item?.cantidad) || item.cantidad < 1) {
+      throw new Error("DATOS_INVALIDOS");
+    }
+    // Falla cerrado: un valor ambiguo ("true", 1 de una consulta cruda, undefined
+    // por un mapeo olvidado) no puede caer en la opción barata (jabón, caja chica).
+    // Es un error de quien llama, como una cantidad inválida (revisión del #124).
+    if (typeof item.esSet !== "boolean") {
       throw new Error("DATOS_INVALIDOS");
     }
   }

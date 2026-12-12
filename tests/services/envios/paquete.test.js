@@ -47,11 +47,15 @@ describe("calcularPaquete: qué caja", () => {
     expect(calcularPaquete(items)).toEqual({ aConfirmar: true, motivo: "NO_ENTRA" });
   });
 
-  it("esSet tiene que ser exactamente true: un texto no cuenta como set", () => {
-    // Si viniera "true" (texto) se trata como jabón; quien llama arma esSet desde la base.
-    expect(calcularPaquete([{ cantidad: 1, pesoGramos: 100, esSet: "true" }])).toMatchObject({
-      caja: "chica",
-    });
+  it.each([
+    ["como texto", "true"],
+    ["como número (consulta cruda de MySQL)", 1],
+    ["sin campo (mapeo olvidado)", undefined],
+    ["null", null],
+  ])("esSet %s: DATOS_INVALIDOS, nunca jabón en caja chica", (_caso, esSet) => {
+    expect(() => calcularPaquete([{ cantidad: 1, pesoGramos: 450, esSet }])).toThrow(
+      "DATOS_INVALIDOS"
+    );
   });
 });
 
@@ -110,6 +114,36 @@ describe("calcularPaquete: peso (filas 18 y 26)", () => {
   it("los bordes del rango son válidos: 1 g y 5000 g", () => {
     expect(pesoValido(1)).toBe(true);
     expect(pesoValido(5000)).toBe(true);
+  });
+
+  it("una caja con un lado de 151 cm excede los límites del Correo", () => {
+    const cajas = {
+      ...CAJAS,
+      chica: { ...CAJAS.chica, medidasCm: { alto: 5, ancho: 11, largo: 151 } },
+    };
+    expect(calcularPaquete([jabon()], { cajas })).toEqual({
+      aConfirmar: true,
+      motivo: "EXCEDE_LIMITES",
+    });
+  });
+
+  it("una caja de 100 + 100 + 101 cm excede la suma de lados", () => {
+    const cajas = {
+      ...CAJAS,
+      chica: { ...CAJAS.chica, medidasCm: { alto: 100, ancho: 100, largo: 101 } },
+    };
+    expect(calcularPaquete([jabon()], { cajas })).toEqual({
+      aConfirmar: true,
+      motivo: "EXCEDE_LIMITES",
+    });
+  });
+
+  it("los bordes de las medidas son válidos: 150 cm de lado y 300 cm de suma", () => {
+    const cajas = {
+      ...CAJAS,
+      chica: { ...CAJAS.chica, medidasCm: { alto: 50, ancho: 100, largo: 150 } },
+    };
+    expect(calcularPaquete([jabon()], { cajas })).toMatchObject({ aConfirmar: false });
   });
 
   it("un paquete de más de 25 kg excede los límites del Correo", () => {
