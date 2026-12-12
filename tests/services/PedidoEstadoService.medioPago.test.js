@@ -167,6 +167,22 @@ describe("cambiarMedioPago", () => {
     );
   });
 
+  it("efectivo con un aviso viejo → transferencia: no pide confirmaSinPago ni escribe que no llegó", async () => {
+    // La venta estaba en transferencia, hubo aviso, la vendedora no vio la plata y
+    // la pasó a efectivo. Al otro día la plata aparece y la vuelve a transferencia
+    // para confirmarla: no tiene que afirmar otra vez que el dinero no llegó.
+    const repo = crearRepositorio(venta({ medioPago: "efectivo", comprobanteInformadoEn: AHORA }));
+
+    const r = await servicio(repo).cambiarMedioPago(1, {
+      medioPago: "transferencia",
+      usuarioId: 7,
+    });
+
+    expect(r).toEqual({ cambiado: true, numero: "VEL-TV89DE" });
+    expect(repo.estado.pedido.medioPago).toBe("transferencia");
+    expect(repo.estado.eventos[0].detalle).not.toContain("no llegó");
+  });
+
   it.each([
     ["un pedido de la tienda", { canal: "tienda", medioPago: "transferencia" }],
     ["un pedido de Mercado Pago", { canal: "tienda", medioPago: "mercadopago" }],

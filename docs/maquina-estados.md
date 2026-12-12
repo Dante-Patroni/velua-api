@@ -254,7 +254,8 @@ del panel, entre `efectivo` y `transferencia`, con el pago `pendiente` y sin can
 No es una transición: el estado de pago sigue `pendiente` y queda un evento de `pago`
 con el mismo estado y el detalle del cambio. **Cambia solo `medio_pago`**: el total
 se acordó en persona y no se recalcula (el repositorio limita el UPDATE con
-`fields`). Si hubo aviso de transferencia, exige `confirmaSinPago`, como al cancelar.
+`fields`). Al **sacar** de transferencia una venta con aviso, exige `confirmaSinPago`,
+como al cancelar; al volver a transferencia no se pide (no se afirma algo falso).
 
 **Registrar el aviso.** Para la clienta que avisa por WhatsApp sin apretar "Ya
 transferí". Mismas reglas que el aviso público (`POST /pedidos/{numero}/comprobante`),

@@ -1330,7 +1330,7 @@ module.exports = {
             type: "boolean",
             default: false,
             description:
-              'Obligatorio en true si la compradora avisó una transferencia: confirma que se revisó el banco y el dinero no llegó. Solo vale el booleano, no el texto "true".',
+              'Obligatorio en true al sacar de transferencia una venta en la que la compradora avisó: confirma que se revisó el banco y el dinero no llegó. Al volver a transferencia no se pide. Solo vale el booleano, no el texto "true".',
           },
         },
       },

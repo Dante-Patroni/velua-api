@@ -519,8 +519,9 @@ router.post(
  *       efectivo y transferencia, con el pago pendiente y sin cancelar. Cambia solo
  *       el medio: el total y los ajustes no se recalculan, porque el precio se
  *       acordó en persona al cargar la venta. Queda un evento con los dos medios,
- *       el total y el usuario. Si la compradora avisó una transferencia, hace falta
- *       confirmaSinPago en true. Pedir el medio que ya tiene no cambia nada.
+ *       el total y el usuario. Al sacar de transferencia una venta en la que la
+ *       compradora avisó, hace falta confirmaSinPago en true; en la otra dirección
+ *       no se pide. Pedir el medio que ya tiene no cambia nada.
  *     security:
  *       - cookieAuth: []
  *     parameters:

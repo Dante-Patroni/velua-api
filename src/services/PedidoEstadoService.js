@@ -1157,14 +1157,16 @@ class PedidoEstadoService {
    * con el porcentaje del medio nuevo.
    *
    * Después del cambio, el cobro sigue por su camino: «Confirmar pago recibido»
-   * con el número de operación para la transferencia, y el cobro en efectivo para
-   * el efectivo.
+   * con el número de operación para la transferencia. El efectivo pendiente
+   * todavía no tiene cómo cobrarse (lo agrega el PR siguiente,
+   * POST /admin/pedidos/{id}/cobro-efectivo); hasta entonces solo se cancela.
    *
    * @param {number} pedidoId - Id del pedido.
    * @param {Object} cambio - Datos del cambio.
    * @param {"efectivo"|"transferencia"} cambio.medioPago - Medio nuevo.
-   * @param {boolean} [cambio.confirmaSinPago] - Con un aviso de transferencia
-   *   registrado, la vendedora verificó que ese dinero no llegó (como al cancelar).
+   * @param {boolean} [cambio.confirmaSinPago] - Solo al sacar de transferencia una
+   *   venta con aviso: la vendedora verificó que ese dinero no llegó (como al
+   *   cancelar). En la otra dirección no se pide.
    * @param {number} cambio.usuarioId - Usuario de la sesión.
    * @returns {Promise<{cambiado: boolean, numero: string, motivo?: string}>}
    *   cambiado en false si ya tenía ese medio (motivo MISMO_MEDIO).
@@ -1202,16 +1204,21 @@ class PedidoEstadoService {
       if (pedido.medioPago === medioPago) {
         return { cambiado: false, numero, motivo: "MISMO_MEDIO" };
       }
-      // La compradora avisó que transfirió: pasar a efectivo sin más dejaría esa
-      // transferencia sin confirmar ni registrar. Como al cancelar, la vendedora
-      // tiene que afirmar que el dinero no llegó.
-      if (pedido.comprobanteInformadoEn && !confirmaSinPago) {
+      // La compradora avisó que transfirió: sacar la venta de transferencia sin
+      // más dejaría esa transferencia sin confirmar ni registrar. Como al cancelar,
+      // la vendedora tiene que afirmar que el dinero no llegó. Solo al **salir** de
+      // transferencia: el aviso queda grabado, y si la venta vuelve a transferencia
+      // (la plata apareció), exigirlo otra vez la obligaría a afirmar algo falso
+      // en el historial (revisión del mentor del 12/12, repudio).
+      const saleDeTransferenciaAvisada =
+        pedido.medioPago === "transferencia" && Boolean(pedido.comprobanteInformadoEn);
+      if (saleDeTransferenciaAvisada && !confirmaSinPago) {
         throw new Error("COMPROBANTE_INFORMADO");
       }
 
       await tx.cambiarMedioPago(pedido.id, medioPago);
 
-      const aviso = pedido.comprobanteInformadoEn
+      const aviso = saleDeTransferenciaAvisada
         ? " Había un aviso de transferencia: se confirmó que el dinero no llegó."
         : "";
       await tx.registrarEvento({
