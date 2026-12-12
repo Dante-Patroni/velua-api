@@ -23,6 +23,7 @@ const variante = (cambios = {}) => ({
     slug: "eclat-noir",
     activo: true,
     disponibleDesde: null,
+    categoriaVisible: true,
   },
   ...cambios,
 });
@@ -362,12 +363,26 @@ describe("CheckoutService", () => {
         variantes: [
           variante({
             id: 3,
-            producto: { id: 3, nombre: "C", slug: "c", activo: true, disponibleDesde: null },
+            producto: {
+              id: 3,
+              nombre: "C",
+              slug: "c",
+              activo: true,
+              disponibleDesde: null,
+              categoriaVisible: true,
+            },
           }),
           variante({ id: 1 }),
           variante({
             id: 2,
-            producto: { id: 2, nombre: "B", slug: "b", activo: true, disponibleDesde: null },
+            producto: {
+              id: 2,
+              nombre: "B",
+              slug: "b",
+              activo: true,
+              disponibleDesde: null,
+              categoriaVisible: true,
+            },
           }),
         ],
       });

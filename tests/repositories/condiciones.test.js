@@ -2,7 +2,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {
   ALIAS_CATEGORIA,
+  ALIAS_PRODUCTO,
   padreActivo,
+  categoriaVisible,
+  sqlCategoriaVisibleDeProducto,
   escaparLike,
   contiene,
 } = require("../../src/repositories/sequelize/condiciones");
@@ -29,6 +32,60 @@ describe("padreActivo: alias en lista cerrada", () => {
 
   it("la lista no se puede modificar", () => {
     expect(Object.isFrozen(ALIAS_CATEGORIA)).toBe(true);
+  });
+});
+
+const INVALIDOS = [
+  ["otra tabla", "Variante"],
+  ["mayúsculas distintas", "PRODUCTO"],
+  ["un intento de inyección", "producto`.`id` = 1 OR 1=1 -- "],
+  ["texto vacío", ""],
+  ["undefined", undefined],
+  ["un objeto con toString", { toString: () => "producto" }],
+  ["un array con el alias", ["producto"]],
+];
+
+describe("categoriaVisible: activa y con el padre activo", () => {
+  it.each(ALIAS_CATEGORIA)("con %s exige activa y el padre activo, sobre ese alias", (alias) => {
+    const condicion = categoriaVisible(alias);
+
+    expect(condicion.val).toBe(`(\`${alias}\`.\`activa\` = 1 AND ${padreActivo(alias).val})`);
+  });
+
+  it.each([...INVALIDOS, ["un alias de producto", "producto"]])(
+    "con %s lanza ALIAS_NO_PERMITIDO",
+    (_caso, alias) => {
+      expect(() => categoriaVisible(alias)).toThrow("ALIAS_NO_PERMITIDO");
+    }
+  );
+});
+
+describe("sqlCategoriaVisibleDeProducto: la misma regla, leída desde el producto", () => {
+  it.each(ALIAS_PRODUCTO)("con %s busca la categoría del producto con ese alias", (alias) => {
+    const sql = sqlCategoriaVisibleDeProducto(alias);
+
+    expect(sql).toContain(`\`cv\`.\`id\` = \`${alias}\`.\`categoria_id\``);
+  });
+
+  it("usa la misma regla que el catálogo", () => {
+    const regla = categoriaVisible("categoria").val.replaceAll("`categoria`", "`cv`");
+
+    expect(sqlCategoriaVisibleDeProducto("pr")).toContain(regla);
+  });
+
+  it("una categoría que no existe da 0, no NULL", () => {
+    expect(sqlCategoriaVisibleDeProducto("pr")).toMatch(/^COALESCE\(.*, 0\)$/);
+  });
+
+  it.each([...INVALIDOS, ["un alias de categoría", "categoria"]])(
+    "con %s lanza ALIAS_NO_PERMITIDO",
+    (_caso, alias) => {
+      expect(() => sqlCategoriaVisibleDeProducto(alias)).toThrow("ALIAS_NO_PERMITIDO");
+    }
+  );
+
+  it("la lista no se puede modificar", () => {
+    expect(Object.isFrozen(ALIAS_PRODUCTO)).toBe(true);
   });
 });
 

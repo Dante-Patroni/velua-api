@@ -1,4 +1,5 @@
-const { Op } = require("sequelize");
+const { Op, literal } = require("sequelize");
+const { sqlCategoriaVisibleDeProducto } = require("./condiciones");
 const CotizacionRepository = require("../CotizacionRepository");
 
 /**
@@ -23,6 +24,9 @@ class SequelizeCotizacionRepository extends CotizacionRepository {
    * distintos.
    *
    * @param {number[]} ids - Ids de las variantes.
+   * Tampoco filtra por categoría: trae `producto.categoriaVisible` (booleano, con la
+   * misma regla que el catálogo) y el cotizador decide.
+   *
    * @returns {Promise<Array<Object>>} Variantes encontradas, con su producto y las imágenes del producto.
    */
   async buscarVariantes(ids) {
@@ -39,7 +43,14 @@ class SequelizeCotizacionRepository extends CotizacionRepository {
         {
           model: this.models.Producto,
           as: "producto",
-          attributes: ["id", "nombre", "slug", "activo", "disponibleDesde"],
+          attributes: [
+            "id",
+            "nombre",
+            "slug",
+            "activo",
+            "disponibleDesde",
+            [literal(sqlCategoriaVisibleDeProducto("producto")), "categoriaVisible"],
+          ],
           include: [
             {
               model: this.models.ImagenProducto,
@@ -52,7 +63,17 @@ class SequelizeCotizacionRepository extends CotizacionRepository {
       ],
     });
 
-    return variantes.map((v) => v.toJSON());
+    // MySQL devuelve 1 o 0. La conversión es explícita: solo 1 es visible, y
+    // cualquier otra cosa (0, null, un texto) es no visible.
+    return variantes.map((v) => {
+      const json = v.toJSON();
+      return json.producto
+        ? {
+            ...json,
+            producto: { ...json.producto, categoriaVisible: json.producto.categoriaVisible === 1 },
+          }
+        : json;
+    });
   }
 
   /**

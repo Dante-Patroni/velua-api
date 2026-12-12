@@ -2,6 +2,7 @@ const { Op } = require("sequelize");
 
 const { PedidoRepository, PedidoTransaccion } = require("../PedidoRepository");
 const { ESTADOS_PAGO_VENCIBLES } = require("../../services/transicionesPedido");
+const { sqlCategoriaVisibleDeProducto } = require("./condiciones");
 
 /**
  * @description Condición de "aviso vencido" para el filtro del panel. Es la misma
@@ -58,7 +59,12 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
    * La lectura con FOR UPDATE devuelve siempre el dato más reciente y, mientras dure
    * la transacción, nadie más puede modificar esas filas: el stock que se lee acá es
    * el que se va a descontar. El producto se lee aparte, sin bloquear, porque solo
-   * hace falta su nombre, si está publicado y desde cuándo se puede vender.
+   * hace falta su nombre, si está publicado y desde cuándo se puede vender, y si su
+   * categoría está visible (`categoriaVisible`, la misma regla que el catálogo).
+   *
+   * **Carrera declarada:** producto y categoría se leen sin bloqueo. Si la dueña
+   * apaga el producto o la categoría mientras alguien paga, ese pedido puede salir.
+   * Es la misma ventana que ya existía con el producto.
    *
    * @param {number[]} ids - Ids de las variantes.
    * @returns {Promise<Array<Object>>} Variantes bloqueadas, con su producto.
@@ -86,10 +92,11 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
     }
 
     const productos = await sequelize.query(
-      `SELECT id, nombre, slug, activo,
-              DATE_FORMAT(disponible_desde, '%Y-%m-%d') AS disponibleDesde
-         FROM productos
-        WHERE id IN (:ids)`,
+      `SELECT pr.id, pr.nombre, pr.slug, pr.activo,
+              DATE_FORMAT(pr.disponible_desde, '%Y-%m-%d') AS disponibleDesde,
+              ${sqlCategoriaVisibleDeProducto("pr")} AS categoriaVisible
+         FROM productos pr
+        WHERE pr.id IN (:ids)`,
       { ...SELECT, replacements: { ids: [...new Set(variantes.map((v) => v.productoId))] } }
     );
     const productoPorId = new Map(productos.map((p) => [p.id, p]));
@@ -101,6 +108,8 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
         ? {
             ...productoPorId.get(v.productoId),
             activo: Boolean(productoPorId.get(v.productoId).activo),
+            // Solo 1 es visible: 0, null o cualquier otra cosa no lo es.
+            categoriaVisible: productoPorId.get(v.productoId).categoriaVisible === 1,
           }
         : null,
     }));

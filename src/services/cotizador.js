@@ -26,6 +26,7 @@ const AVISOS = Object.freeze({
   VARIANTE_INEXISTENTE: "VARIANTE_INEXISTENTE",
   VARIANTE_INACTIVA: "VARIANTE_INACTIVA",
   PRODUCTO_INACTIVO: "PRODUCTO_INACTIVO",
+  CATEGORIA_INACTIVA: "CATEGORIA_INACTIVA",
   PROXIMAMENTE: "PROXIMAMENTE",
   SIN_STOCK: "SIN_STOCK",
   AJUSTADO_POR_STOCK: "AJUSTADO_POR_STOCK",
@@ -165,9 +166,10 @@ class Cotizador {
    *   aunque esté configurado.
    * @param {boolean} [pedido.detalleInterno=false] - Qué dicen los avisos de lo que no
    *   se puede vender. `false` (por defecto): respuesta apta para cualquiera, sin
-   *   sesión. Una variante inexistente, una inactiva y una de un producto
-   *   despublicado dan el mismo aviso, `VARIANTE_INACTIVA` sin nombre: no se puede
-   *   saber qué ids existen ni cómo se llama un producto no publicado. `true`:
+   *   sesión. Una variante inexistente, una inactiva, una de un producto
+   *   despublicado y una de una categoría apagada dan el mismo aviso,
+   *   `VARIANTE_INACTIVA` sin nombre: no se puede saber qué ids existen ni cómo se
+   *   llama un producto no publicado. `true`:
    *   información operativa interna (el motivo real y el nombre); solo la piden
    *   servicios del panel, fijo en el código y nunca desde la request
    *   (detalleInternoSoloPanel.test.js).
@@ -324,6 +326,18 @@ class Cotizador {
       }
       if (!variante.producto?.activo) {
         avisos.push(noDisponible(varianteId, AVISOS.PRODUCTO_INACTIVO, nombre));
+        continue;
+      }
+      // La categoría (o su padre) apagada oculta el producto en el catálogo, así
+      // que tampoco se vende. Se pregunta por el único valor que habilita: un
+      // `0`, `null` o `"true"` no es un booleano y es un dato que vino mal, no
+      // permiso para vender.
+      const categoriaVisible = variante.producto.categoriaVisible;
+      if (typeof categoriaVisible !== "boolean") {
+        throw new Error("DATOS_DE_VENTA_INCOMPLETOS");
+      }
+      if (categoriaVisible !== true) {
+        avisos.push(noDisponible(varianteId, AVISOS.CATEGORIA_INACTIVA, nombre));
         continue;
       }
       // Falla segura: undefined no es "sin fecha" (eso es null), es un dato que

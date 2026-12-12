@@ -18,6 +18,7 @@ const variante = (cambios = {}) => ({
     slug: "eclat-noir",
     activo: true,
     disponibleDesde: null,
+    categoriaVisible: true,
   },
   ...cambios,
 });
@@ -195,6 +196,7 @@ describe("Cotizador", () => {
               slug: "velours",
               activo: true,
               disponibleDesde: null,
+              categoriaVisible: true,
             },
           }),
         ])
@@ -887,6 +889,7 @@ describe("Cotizador: avisos públicos (sin detalle interno)", () => {
     slug: "secreto",
     activo: true,
     disponibleDesde: null,
+    categoriaVisible: true,
     ...cambios,
   });
 
@@ -901,6 +904,10 @@ describe("Cotizador: avisos públicos (sin detalle interno)", () => {
     "producto despublicado": [
       variante({ id: 1 }),
       variante({ id: 2, producto: productoSecreto({ activo: false }) }),
+    ],
+    "categoría apagada": [
+      variante({ id: 1 }),
+      variante({ id: 2, producto: productoSecreto({ categoriaVisible: false }) }),
     ],
   };
   const carrito = [
@@ -928,13 +935,14 @@ describe("Cotizador: avisos públicos (sin detalle interno)", () => {
 
   // Si cualquier otra parte de la respuesta cambiara, seguiría habiendo un oráculo
   // aunque los avisos fueran iguales: se compara la respuesta entera.
-  test("la respuesta completa es idéntica en los tres casos", async () => {
-    const [noExiste, inactiva, despublicado] = await Promise.all(
+  test("la respuesta completa es idéntica en todos los casos", async () => {
+    const [noExiste, inactiva, despublicado, categoriaApagada] = await Promise.all(
       Object.values(escenarios).map((v) => cotizar(v))
     );
 
     expect(inactiva).toEqual(noExiste);
     expect(despublicado).toEqual(noExiste);
+    expect(categoriaApagada).toEqual(noExiste);
   });
 
   test("el nombre del producto no aparece en ningún campo", async () => {
@@ -959,7 +967,73 @@ describe("Cotizador: avisos públicos (sin detalle interno)", () => {
       { varianteId: 2, motivo: AVISOS.VARIANTE_INEXISTENTE },
       { varianteId: 2, motivo: AVISOS.VARIANTE_INACTIVA, producto: SECRETO },
       { varianteId: 2, motivo: AVISOS.PRODUCTO_INACTIVO, producto: SECRETO },
+      { varianteId: 2, motivo: AVISOS.CATEGORIA_INACTIVA, producto: SECRETO },
     ]);
+  });
+});
+
+/**
+ * La categoría apagada (o su padre) oculta el producto en el catálogo, así que
+ * tampoco se vende. El cotizador pregunta por el único valor que habilita: si
+ * comparara con `=== false`, un `0` de MySQL pasaría y la venta saldría.
+ */
+describe("categoría visible", () => {
+  const otra = variante({ id: 2, nombre: "200 g" });
+  const carrito = [
+    { varianteId: 1, cantidad: 1 },
+    { varianteId: 2, cantidad: 1 },
+  ];
+  const conCategoria = (valor) =>
+    variante({ producto: { ...variante().producto, categoriaVisible: valor } });
+  const cotizarCon = (valor, opciones = {}) =>
+    new Cotizador(repositorioCon([conCategoria(valor), otra])).cotizar({
+      items: carrito,
+      ...opciones,
+    });
+
+  it("true: se vende", async () => {
+    const r = await cotizarCon(true);
+
+    expect(r.items.map((i) => i.varianteId)).toEqual([1, 2]);
+    expect(r.avisos).toEqual([]);
+  });
+
+  it("false: sale del carrito con CATEGORIA_INACTIVA, con detalle interno", async () => {
+    const r = await cotizarCon(false, { detalleInterno: true });
+
+    expect(r.items.map((i) => i.varianteId)).toEqual([2]);
+    expect(r.avisos).toEqual([
+      { varianteId: 1, motivo: AVISOS.CATEGORIA_INACTIVA, producto: "Éclat Noir" },
+    ]);
+  });
+
+  it("false sin detalle interno: el aviso genérico, sin nombre", async () => {
+    const r = await cotizarCon(false);
+
+    expect(r.avisos).toEqual([{ varianteId: 1, motivo: AVISOS.VARIANTE_INACTIVA }]);
+  });
+
+  it.each([
+    ["0 (lo que devuelve MySQL)", 0],
+    ["1", 1],
+    ['"true"', "true"],
+    ['"false"', "false"],
+    ["null", null],
+    ["undefined (el repositorio no lo trajo)", undefined],
+  ])("%s no es un booleano: DATOS_DE_VENTA_INCOMPLETOS, no se vende", async (_caso, valor) => {
+    await expect(cotizarCon(valor)).rejects.toThrow("DATOS_DE_VENTA_INCOMPLETOS");
+  });
+
+  it("producto inactivo y categoría apagada: avisa por el producto", async () => {
+    const v = variante({
+      producto: { ...variante().producto, activo: false, categoriaVisible: false },
+    });
+    const r = await new Cotizador(repositorioCon([v, otra])).cotizar({
+      items: carrito,
+      detalleInterno: true,
+    });
+
+    expect(r.avisos[0].motivo).toBe(AVISOS.PRODUCTO_INACTIVO);
   });
 });
 
@@ -997,5 +1071,43 @@ describe("los repositorios traen el precio anterior", () => {
     expect(leer("SequelizePedidoRepository.js")).toMatch(
       /SELECT id, nombre, sku, precio, precio_anterior AS precioAnterior, stock/
     );
+  });
+});
+
+/**
+ * La regla «categoría visible» está escrita una sola vez, en condiciones.js. Si un
+ * repositorio la reescribiera a mano, el catálogo y la venta podrían dejar de
+ * coincidir. La prueba con MySQL real (scripts/probar-categoria-visible.js)
+ * verifica que coinciden; esta, que todos usan la misma.
+ */
+describe("la regla de categoría visible está en un solo lugar", () => {
+  const fs = require("fs");
+  const path = require("path");
+  const leer = (archivo) =>
+    fs.readFileSync(path.join(__dirname, "../../src/repositories/sequelize", archivo), "utf8");
+
+  it("la cotización la lee con sqlCategoriaVisibleDeProducto", () => {
+    expect(leer("SequelizeCotizacionRepository.js")).toMatch(
+      /literal\(sqlCategoriaVisibleDeProducto\("producto"\)\), "categoriaVisible"/
+    );
+  });
+
+  it("el checkout la lee con sqlCategoriaVisibleDeProducto", () => {
+    expect(leer("SequelizePedidoRepository.js")).toMatch(
+      /\$\{sqlCategoriaVisibleDeProducto\("pr"\)\} AS categoriaVisible/
+    );
+  });
+
+  it("los dos convierten con === 1", () => {
+    expect(leer("SequelizeCotizacionRepository.js")).toMatch(/categoriaVisible === 1/);
+    expect(leer("SequelizePedidoRepository.js")).toMatch(/categoriaVisible === 1/);
+  });
+
+  it("el catálogo usa categoriaVisible y no arma la regla a mano", () => {
+    const catalogo = leer("SequelizeCatalogoRepository.js");
+
+    expect(catalogo.match(/categoriaVisible\("(Categoria|categoria)"\)/g)).toHaveLength(3);
+    expect(catalogo).not.toMatch(/activa: true, \[Op\.and\]/);
+    expect(catalogo).not.toMatch(/padreActivo/);
   });
 });

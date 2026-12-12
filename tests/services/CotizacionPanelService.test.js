@@ -132,6 +132,7 @@ describe("CotizacionPanelService con el cotizador real", () => {
       slug: `jabon-${id}`,
       activo: true,
       disponibleDesde: null,
+      categoriaVisible: true,
     },
   });
   const repositorio = {

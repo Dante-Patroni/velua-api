@@ -1,6 +1,6 @@
 const { Op, literal } = require("sequelize");
 const CatalogoRepository = require("../CatalogoRepository");
-const { padreActivo, contiene } = require("./condiciones");
+const { categoriaVisible, contiene } = require("./condiciones");
 const { entradaPropia } = require("../../utils/entradaPropia");
 
 /** Campos de la categoría que necesita el catálogo. */
@@ -26,7 +26,7 @@ class SequelizeCatalogoRepository extends CatalogoRepository {
    */
   async listarCategorias() {
     const categorias = await this.models.Categoria.findAll({
-      where: { activa: true, [Op.and]: [padreActivo("Categoria")] },
+      where: { [Op.and]: [categoriaVisible("Categoria")] },
       order: [
         ["orden", "ASC"],
         ["nombre", "ASC"],
@@ -67,7 +67,7 @@ class SequelizeCatalogoRepository extends CatalogoRepository {
     const includeCategoria = {
       model: this.models.Categoria,
       as: "categoria",
-      where: { activa: true, [Op.and]: [padreActivo("categoria")] },
+      where: { [Op.and]: [categoriaVisible("categoria")] },
       attributes: [...ATRIBUTOS_CATEGORIA, "orden"],
     };
 
@@ -145,7 +145,7 @@ class SequelizeCatalogoRepository extends CatalogoRepository {
         {
           model: this.models.Categoria,
           as: "categoria",
-          where: { activa: true, [Op.and]: [padreActivo("categoria")] },
+          where: { [Op.and]: [categoriaVisible("categoria")] },
           attributes: ATRIBUTOS_CATEGORIA,
         },
         {

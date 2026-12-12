@@ -1,13 +1,60 @@
 const { literal } = require("sequelize");
 
 /**
- * @description Alias de la tabla de categorías con los que se usa `padreActivo`:
- * `Categoria` cuando la consulta parte de las categorías y `categoria` cuando la
- * categoría es un include del producto. Es una lista cerrada porque el alias va
- * dentro de un `literal`, sin escape: un identificador que no está acá no se
- * interpola nunca.
+ * @description Alias de la tabla de categorías con los que se usan `padreActivo` y
+ * `categoriaVisible`: `Categoria` cuando la consulta parte de las categorías y
+ * `categoria` cuando la categoría es un include del producto. Es una lista cerrada
+ * porque el alias va dentro de un `literal`, sin escape: un identificador que no
+ * está acá no se interpola nunca.
  */
 const ALIAS_CATEGORIA = Object.freeze(["Categoria", "categoria"]);
+
+/**
+ * @description Alias de la tabla de productos con los que se usa
+ * `sqlCategoriaVisibleDeProducto`: `producto` cuando el producto es un include de la
+ * variante (cotización) y `pr` en la consulta del checkout. Lista cerrada, por el
+ * mismo motivo que `ALIAS_CATEGORIA`.
+ */
+const ALIAS_PRODUCTO = Object.freeze(["producto", "pr"]);
+
+/**
+ * @description Corta si el alias no está en la lista. Compara con `includes`, que
+ * no convierte tipos: un objeto con `toString` o un array con el alias no pasan.
+ * @param {*} alias - Alias recibido.
+ * @param {ReadonlyArray<string>} permitidos - Lista cerrada.
+ * @throws {Error} ALIAS_NO_PERMITIDO si el alias no está en la lista.
+ */
+const exigirAlias = (alias, permitidos) => {
+  if (!permitidos.includes(alias)) {
+    throw new Error("ALIAS_NO_PERMITIDO");
+  }
+};
+
+/**
+ * @description SQL de «la categoría padre, si existe, está activa». Uso interno:
+ * quien la llama ya validó el alias o usa uno fijo.
+ * @param {string} alias - Alias de la tabla de categorías.
+ * @returns {string} Condición SQL.
+ */
+const sqlPadreActivo = (alias) =>
+  `(\`${alias}\`.\`padre_id\` IS NULL OR EXISTS (` +
+  `SELECT 1 FROM categorias p WHERE p.id = \`${alias}\`.\`padre_id\` AND p.activa = 1))`;
+
+/**
+ * @description SQL de la regla «categoría visible»: activa, y con el padre activo
+ * si tiene. Es **la** regla: el catálogo la usa para mostrar y el checkout para
+ * vender, así que no pueden dejar de coincidir.
+ *
+ * **Supone dos niveles como máximo** (categoría y su padre): lo impone
+ * `CategoriaAdminService#validarPadre`, que rechaza un tercer nivel con
+ * `CATEGORIA_PADRE_INVALIDA`. Si algún día se permite un tercero, esta regla es el
+ * único lugar que hay que cambiar.
+ *
+ * Uso interno: quien la llama ya validó el alias o usa uno fijo.
+ * @param {string} alias - Alias de la tabla de categorías.
+ * @returns {string} Condición SQL, que vale 1 o 0.
+ */
+const sqlCategoriaVisible = (alias) => `(\`${alias}\`.\`activa\` = 1 AND ${sqlPadreActivo(alias)})`;
 
 /**
  * @description Condición que exige que la categoría padre, si existe, esté activa.
@@ -25,13 +72,40 @@ const ALIAS_CATEGORIA = Object.freeze(["Categoria", "categoria"]);
  * @throws {Error} ALIAS_NO_PERMITIDO si el alias no está en la lista.
  */
 const padreActivo = (alias) => {
-  if (!ALIAS_CATEGORIA.includes(alias)) {
-    throw new Error("ALIAS_NO_PERMITIDO");
-  }
+  exigirAlias(alias, ALIAS_CATEGORIA);
+  return literal(sqlPadreActivo(alias));
+};
 
-  return literal(
-    `(\`${alias}\`.\`padre_id\` IS NULL OR EXISTS (` +
-      `SELECT 1 FROM categorias p WHERE p.id = \`${alias}\`.\`padre_id\` AND p.activa = 1))`
+/**
+ * @description Condición «la categoría está visible» (activa y con el padre
+ * activo), para el where de una consulta que tiene la categoría con ese alias. Es
+ * la que usa el catálogo.
+ * @param {string} alias - Alias de la tabla de categorías en la consulta.
+ * @returns {Object} Literal de Sequelize para usar dentro de un where.
+ * @throws {Error} ALIAS_NO_PERMITIDO si el alias no está en la lista.
+ */
+const categoriaVisible = (alias) => {
+  exigirAlias(alias, ALIAS_CATEGORIA);
+  return literal(sqlCategoriaVisible(alias));
+};
+
+/**
+ * @description Expresión SQL que vale 1 si la categoría del producto está visible
+ * y 0 en cualquier otro caso, para leerla como columna en el checkout.
+ *
+ * El `COALESCE(..., 0)` hace que una categoría que no existe dé 0, no NULL: «no
+ * está» es un bloqueo, no un dato que falta. El repositorio la convierte con
+ * `=== 1`, y el cotizador exige un booleano.
+ *
+ * @param {string} aliasProducto - Alias de la tabla de productos en la consulta.
+ * @returns {string} Expresión SQL.
+ * @throws {Error} ALIAS_NO_PERMITIDO si el alias no está en la lista.
+ */
+const sqlCategoriaVisibleDeProducto = (aliasProducto) => {
+  exigirAlias(aliasProducto, ALIAS_PRODUCTO);
+  return (
+    `COALESCE((SELECT ${sqlCategoriaVisible("cv")} FROM categorias \`cv\` ` +
+    `WHERE \`cv\`.\`id\` = \`${aliasProducto}\`.\`categoria_id\`), 0)`
   );
 };
 
@@ -61,4 +135,12 @@ const escaparLike = (texto) => String(texto).replace(/[\\%_]/g, "\\$&");
  */
 const contiene = (texto) => `%${escaparLike(texto)}%`;
 
-module.exports = { ALIAS_CATEGORIA, padreActivo, escaparLike, contiene };
+module.exports = {
+  ALIAS_CATEGORIA,
+  ALIAS_PRODUCTO,
+  padreActivo,
+  categoriaVisible,
+  sqlCategoriaVisibleDeProducto,
+  escaparLike,
+  contiene,
+};
