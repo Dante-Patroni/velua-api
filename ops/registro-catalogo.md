@@ -8,7 +8,8 @@ Hasta que exista una vista en el panel, el registro se lee con estas consultas.
 
 **Cuándo mirarlo:**
 
-- Una vez por semana, la consulta 2 (cambios que no hizo la dueña).
+- Una vez por semana, la consulta 2 (cambios que no hizo la dueña). La corre
+  quien tenga acceso a Railway; la dueña no lo tiene, así que le llega el resultado.
 - Si la dueña ve un precio que no reconoce, o una venta a un precio raro: las
   consultas 1 y 3.
 
@@ -56,7 +57,13 @@ El id se busca por nombre: `SELECT id, nombre FROM productos WHERE nombre LIKE '
   sobrevive a propósito (no tiene claves foráneas); que algo aparezca borrado justo
   después de un cambio de precio merece una pregunta.
 
-## 2. Cambios que no hizo una admin
+## 2. Cambios que no hizo la dueña
+
+Se filtra por **la cuenta de la dueña**, no por el rol: un cambio hecho con otra
+cuenta admin (o con una sesión de admin robada) también tiene que aparecer.
+
+Su id, una sola vez: `SELECT id, nombre, rol FROM usuarios WHERE email = '<mail de la dueña>';`
+Va en `<ID_DUENA>`.
 
 ```sql
 SELECT c.id,
@@ -65,7 +72,7 @@ SELECT c.id,
        u.rol, c.producto_id, c.variante_id, c.campo, c.valor_anterior, c.valor_nuevo
 FROM cambios_catalogo c
 LEFT JOIN usuarios u ON u.id = c.usuario_id
-WHERE u.rol IS NULL OR u.rol <> 'admin'
+WHERE c.usuario_id <> <ID_DUENA> OR u.id IS NULL
 ORDER BY c.id DESC
 LIMIT 100;
 ```
@@ -74,8 +81,9 @@ LIMIT 100;
 operador todavía puede cambiar precios (lo restringe el PR B con
 `CATALOGO_PRECIOS`); hasta entonces, esta consulta es el control.
 
-Un usuario borrado también aparece acá: si no se sabe de quién era, no se puede
-decir que fue una admin.
+Un usuario borrado también aparece acá, aunque haya sido el de la dueña: si no
+se sabe de quién era, no se puede decir que fue ella. Si la dueña pasa a usar otra
+cuenta, hay que volver a buscar el id.
 
 ## 3. Precios que fueron y volvieron, y lo que se vendió en el medio
 
