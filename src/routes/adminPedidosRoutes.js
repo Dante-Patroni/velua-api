@@ -100,6 +100,21 @@ const validarCancelacion = [
   manejarErroresValidacion,
 ];
 
+// Solo los dos medios de la venta en persona; el servicio vuelve a verificarlo.
+const validarCambioMedio = [
+  idRuta,
+  body("medioPago")
+    .isString()
+    .bail()
+    .isIn(["efectivo", "transferencia"])
+    .withMessage("El medio de pago es efectivo o transferencia"),
+  body("confirmaSinPago")
+    .optional()
+    .custom((valor) => typeof valor === "boolean")
+    .withMessage("confirmaSinPago tiene que ser true o false"),
+  manejarErroresValidacion,
+];
+
 // Mismas reglas que el motivo de la cancelación: es texto para el historial.
 const validarResolucionRevision = [
   idRuta,
@@ -491,6 +506,68 @@ router.post(
   proteger(PERMISOS.PAGOS_CONFIRMAR),
   validarId,
   controller.registrarAviso
+);
+
+/**
+ * @openapi
+ * /admin/pedidos/{id}/medio-pago:
+ *   patch:
+ *     tags: [Admin - Pedidos]
+ *     summary: Cambiar el medio de pago de una venta en persona sin cobrar
+ *     description: >
+ *       Solo el admin (PAGOS_CONFIRMAR). Solo ventas del panel (canal panel), entre
+ *       efectivo y transferencia, con el pago pendiente y sin cancelar. Cambia solo
+ *       el medio: el total y los ajustes no se recalculan, porque el precio se
+ *       acordó en persona al cargar la venta. Queda un evento con los dos medios,
+ *       el total y el usuario. Al sacar de transferencia una venta en la que la
+ *       compradora avisó, hace falta confirmaSinPago en true; en la otra dirección
+ *       no se pide. Pedir el medio que ya tiene no cambia nada.
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - $ref: '#/components/parameters/IdRuta'
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/CambioMedioEntrada'
+ *     responses:
+ *       200:
+ *         description: Medio cambiado, o sin cambios si ya tenía ese medio
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/CambioMedioResultado'
+ *       400:
+ *         $ref: '#/components/responses/DatosInvalidos'
+ *       401:
+ *         $ref: '#/components/responses/NoAutorizado'
+ *       403:
+ *         $ref: '#/components/responses/SinPermiso'
+ *       404:
+ *         $ref: '#/components/responses/NoEncontrado'
+ *       409:
+ *         description: >
+ *           PEDIDO_NO_PAGABLE (no es una venta del panel en efectivo o
+ *           transferencia, ya se cobró o está cancelada) o COMPROBANTE_INFORMADO
+ *           (hubo aviso de transferencia y falta confirmaSinPago).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       503:
+ *         description: MEDIO_PAGO_NO_DISPONIBLE (el medio nuevo no está habilitado en el panel).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ */
+router.patch(
+  "/admin/pedidos/:id/medio-pago",
+  proteger(PERMISOS.PAGOS_CONFIRMAR),
+  validarCambioMedio,
+  controller.cambiarMedioPago
 );
 
 /**

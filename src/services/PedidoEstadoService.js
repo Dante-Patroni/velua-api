@@ -8,6 +8,7 @@ const { encolarParaDuena } = require("./mailsDuena");
 const { normalizarOperacion } = require("../utils/operacionBanco");
 const { aCentavos, aImporte } = require("../utils/dinero");
 const { plazosTransferencia } = require("../config/transferencia");
+const { configVentaPanel } = require("../config/ventaPanel");
 
 /**
  * @description Indica si un cambio se le avisa a la dueña: todo lo que no hizo
@@ -160,6 +161,9 @@ const plazoTrasAviso = (expiraEn, ahora) => {
   return new Date(Math.max(conAviso, new Date(expiraEn).getTime()));
 };
 
+/** Medios entre los que se puede cambiar una venta del panel. Nunca Mercado Pago. */
+const MEDIOS_CAMBIABLES = Object.freeze(["efectivo", "transferencia"]);
+
 /**
  * Resultado de una confirmación que no cambia nada (el doble clic). Se lanza dentro
  * de la transacción para que se deshaga lo que se escribió al bloquear (la fila de
@@ -264,10 +268,17 @@ class PedidoEstadoService {
    * @description Instancia el servicio.
    * @param {import("../repositories/PedidoRepository").PedidoRepository} pedidoRepository - Repositorio de pedidos.
    * @param {() => Date} [ahora] - Reloj. Se inyecta para poder fijar la hora en los tests.
+   * @param {{efectivo: boolean, transferencia: boolean}} [mediosPanel] - Medios
+   *   habilitados en las ventas del panel (config/ventaPanel.js).
    */
-  constructor(pedidoRepository, ahora = () => new Date()) {
+  constructor(
+    pedidoRepository,
+    ahora = () => new Date(),
+    mediosPanel = configVentaPanel.mediosDisponibles
+  ) {
     this.repositorio = pedidoRepository;
     this.ahora = ahora;
+    this.mediosPanel = mediosPanel;
   }
 
   /**
@@ -1124,6 +1135,101 @@ class PedidoEstadoService {
           },
         });
       }
+
+      return { cambiado: true, numero };
+    });
+
+    return resultado;
+  }
+
+  /**
+   * @description Cambia el medio de pago de una venta en persona (canal panel) que
+   * todavía no se cobró: la vendedora no siempre sabe al cargarla si le van a pagar
+   * en efectivo o por transferencia (revisión del mentor del 12/12, R2).
+   *
+   * **Cambia solo el medio. No recalcula ningún importe.** El total se acordó en
+   * persona al cargar la venta y el producto muchas veces ya se entregó: es el
+   * trato con la compradora, no una consecuencia del medio. Recalcularlo sería
+   * cambiar el trato sin la otra parte (y las líneas tampoco guardan si el producto
+   * estaba en oferta, que desde el #118 decide sobre qué se aplica el ajuste). Por
+   * eso el evento deja escrito que el total no cambió: si algún día los descuentos
+   * de los dos medios difieren, el historial explica por qué el ajuste no coincide
+   * con el porcentaje del medio nuevo.
+   *
+   * Después del cambio, el cobro sigue por su camino: «Confirmar pago recibido»
+   * con el número de operación para la transferencia. El efectivo pendiente
+   * todavía no tiene cómo cobrarse (lo agrega el PR siguiente,
+   * POST /admin/pedidos/{id}/cobro-efectivo); hasta entonces solo se cancela.
+   *
+   * @param {number} pedidoId - Id del pedido.
+   * @param {Object} cambio - Datos del cambio.
+   * @param {"efectivo"|"transferencia"} cambio.medioPago - Medio nuevo.
+   * @param {boolean} [cambio.confirmaSinPago] - Solo al sacar de transferencia una
+   *   venta con aviso: la vendedora verificó que ese dinero no llegó (como al
+   *   cancelar). En la otra dirección no se pide.
+   * @param {number} cambio.usuarioId - Usuario de la sesión.
+   * @returns {Promise<{cambiado: boolean, numero: string, motivo?: string}>}
+   *   cambiado en false si ya tenía ese medio (motivo MISMO_MEDIO).
+   * @throws {Error} DATOS_INVALIDOS, MEDIO_PAGO_NO_DISPONIBLE, NO_ENCONTRADO,
+   *   PEDIDO_NO_PAGABLE o COMPROBANTE_INFORMADO.
+   */
+  async cambiarMedioPago(pedidoId, { medioPago, confirmaSinPago = false, usuarioId }) {
+    if (!Number.isInteger(usuarioId)) {
+      throw new Error("cambiarMedioPago: falta el usuario de la sesión");
+    }
+    if (!MEDIOS_CAMBIABLES.includes(medioPago)) {
+      throw new Error("DATOS_INVALIDOS");
+    }
+    if (this.mediosPanel?.[medioPago] !== true) {
+      throw new Error("MEDIO_PAGO_NO_DISPONIBLE");
+    }
+
+    const resultado = await this.repositorio.transaccion(async (tx) => {
+      const pedido = await tx.bloquearPedido(pedidoId);
+      if (!pedido) {
+        throw new Error("NO_ENCONTRADO");
+      }
+      const { numero } = pedido;
+
+      // Solo ventas en persona, en uno de los dos medios, sin cobrar y sin cancelar.
+      // Un pedido de la tienda nunca: su precio y su medio los eligió la clienta.
+      const cambiable =
+        pedido.canal === "panel" &&
+        MEDIOS_CAMBIABLES.includes(pedido.medioPago) &&
+        pedido.estadoPago === "pendiente" &&
+        pedido.estadoPedido !== "cancelado";
+      if (!cambiable) {
+        throw new Error("PEDIDO_NO_PAGABLE");
+      }
+      if (pedido.medioPago === medioPago) {
+        return { cambiado: false, numero, motivo: "MISMO_MEDIO" };
+      }
+      // La compradora avisó que transfirió: sacar la venta de transferencia sin
+      // más dejaría esa transferencia sin confirmar ni registrar. Como al cancelar,
+      // la vendedora tiene que afirmar que el dinero no llegó. Solo al **salir** de
+      // transferencia: el aviso queda grabado, y si la venta vuelve a transferencia
+      // (la plata apareció), exigirlo otra vez la obligaría a afirmar algo falso
+      // en el historial (revisión del mentor del 12/12, repudio).
+      const saleDeTransferenciaAvisada =
+        pedido.medioPago === "transferencia" && Boolean(pedido.comprobanteInformadoEn);
+      if (saleDeTransferenciaAvisada && !confirmaSinPago) {
+        throw new Error("COMPROBANTE_INFORMADO");
+      }
+
+      await tx.cambiarMedioPago(pedido.id, medioPago);
+
+      const aviso = saleDeTransferenciaAvisada
+        ? " Había un aviso de transferencia: se confirmó que el dinero no llegó."
+        : "";
+      await tx.registrarEvento({
+        pedidoId: pedido.id,
+        campo: "pago",
+        estadoAnterior: pedido.estadoPago,
+        estadoNuevo: pedido.estadoPago,
+        origen: "panel",
+        usuarioId,
+        detalle: `Medio de pago: ${pedido.medioPago} → ${medioPago}. Total sin cambios: $ ${pedido.total} (precio acordado en la venta).${aviso}`,
+      });
 
       return { cambiado: true, numero };
     });

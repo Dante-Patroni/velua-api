@@ -225,6 +225,7 @@ el estado.
 | `POST /admin/pedidos/{id}/cancelacion`     | `PEDIDOS_CANCELAR`  | solo admin       |
 | `POST /admin/pedidos/{id}/aviso`           | `PAGOS_CONFIRMAR`   | solo admin       |
 | `POST /admin/pedidos/{id}/pago-confirmado` | `PAGOS_CONFIRMAR`   | solo admin       |
+| `PATCH /admin/pedidos/{id}/medio-pago`     | `PAGOS_CONFIRMAR`   | solo admin       |
 
 **Preparar, despachar y entregar.** Solo `en_preparacion`, `enviado` o `entregado`.
 El seguimiento lleva de 6 a 40 letras, números o guiones (`SEGUIMIENTO_VALIDO`).
@@ -247,6 +248,14 @@ pedido que cumple todo esto:
   se resuelven aparte (t54).
 
 Cancelar dos veces no es un error y no repone dos veces.
+
+**Cambiar el medio de una venta en persona** (revisión del 12/12, R2). Solo ventas
+del panel, entre `efectivo` y `transferencia`, con el pago `pendiente` y sin cancelar.
+No es una transición: el estado de pago sigue `pendiente` y queda un evento de `pago`
+con el mismo estado y el detalle del cambio. **Cambia solo `medio_pago`**: el total
+se acordó en persona y no se recalcula (el repositorio limita el UPDATE con
+`fields`). Al **sacar** de transferencia una venta con aviso, exige `confirmaSinPago`,
+como al cancelar; al volver a transferencia no se pide (no se afirma algo falso).
 
 **Registrar el aviso.** Para la clienta que avisa por WhatsApp sin apretar "Ya
 transferí". Mismas reglas que el aviso público (`POST /pedidos/{numero}/comprobante`),

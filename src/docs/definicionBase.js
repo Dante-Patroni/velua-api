@@ -1317,6 +1317,36 @@ module.exports = {
           },
         },
       },
+      CambioMedioEntrada: {
+        type: "object",
+        required: ["medioPago"],
+        properties: {
+          medioPago: {
+            type: "string",
+            enum: ["efectivo", "transferencia"],
+            description: "Medio nuevo. Nunca Mercado Pago.",
+          },
+          confirmaSinPago: {
+            type: "boolean",
+            default: false,
+            description:
+              'Obligatorio en true al sacar de transferencia una venta en la que la compradora avisó: confirma que se revisó el banco y el dinero no llegó. Al volver a transferencia no se pide. Solo vale el booleano, no el texto "true".',
+          },
+        },
+      },
+      CambioMedioResultado: {
+        type: "object",
+        required: ["cambiado", "numero"],
+        properties: {
+          cambiado: { type: "boolean", description: "False si la venta ya tenía ese medio." },
+          numero: { type: "string", example: "VEL-4K7Q2X" },
+          motivo: {
+            type: "string",
+            enum: ["MISMO_MEDIO"],
+            description: "Solo cuando cambiado es false.",
+          },
+        },
+      },
       AvisoRegistrado: {
         type: "object",
         required: ["registrado", "numero"],

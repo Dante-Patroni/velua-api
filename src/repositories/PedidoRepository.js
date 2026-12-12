@@ -320,6 +320,17 @@ class PedidoTransaccion {
   }
 
   /**
+   * @description Cambia el medio de pago de un pedido. Solo esa columna: nunca un
+   * importe. Solo lo llama PedidoEstadoService.cambiarMedioPago.
+   * @param {number} _pedidoId - Id del pedido.
+   * @param {"efectivo"|"transferencia"} _medioPago - Medio nuevo.
+   * @returns {Promise<void>}
+   */
+  async cambiarMedioPago(_pedidoId, _medioPago) {
+    throw new Error("Metodo cambiarMedioPago no implementado");
+  }
+
+  /**
    * @description Guarda cuándo se avisó que la clienta transfirió y el plazo que
    * abre el aviso. Solo lo llama PedidoEstadoService.registrarAviso.
    * @param {number} _pedidoId - Id del pedido.

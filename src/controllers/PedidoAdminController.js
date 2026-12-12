@@ -143,6 +143,28 @@ class PedidoAdminController {
   };
 
   /**
+   * @description Cambia el medio de pago de una venta en persona sin cobrar. Quién
+   * lo hace sale de la sesión, nunca del body. Los importes no cambian.
+   * @param {import("express").Request} req - Request con el id, el medio y la confirmación.
+   * @param {import("express").Response} res - Response de Express.
+   * @returns {Promise<void>}
+   */
+  cambiarMedioPago = async (req, res) => {
+    try {
+      const { id } = matchedData(req, { locations: ["params"] });
+      const { medioPago, confirmaSinPago } = matchedData(req, { locations: ["body"] });
+      const resultado = await this.estados.cambiarMedioPago(id, {
+        medioPago,
+        confirmaSinPago: confirmaSinPago === true,
+        usuarioId: req.usuario.id,
+      });
+      res.status(200).json(resultado);
+    } catch (error) {
+      manejarErrorHttp(error, res);
+    }
+  };
+
+  /**
    * @description Confirma que el dinero de una transferencia entró. Quién lo hace
    * sale de la sesión, nunca del body.
    * @param {import("express").Request} req - Request con el id y la verificación.
