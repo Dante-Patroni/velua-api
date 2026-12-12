@@ -432,6 +432,21 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
   }
 
   /**
+   * @description Cambia el medio de pago. Arma el objeto acá, con una sola columna,
+   * y además limita el UPDATE con `fields`: aunque alguien agregue un importe al
+   * objeto, Sequelize no lo escribe (el precio acordado no se recalcula).
+   * @param {number} pedidoId - Id del pedido.
+   * @param {"efectivo"|"transferencia"} medioPago - Medio nuevo.
+   * @returns {Promise<void>}
+   */
+  async cambiarMedioPago(pedidoId, medioPago) {
+    await this.models.Pedido.update(
+      { medioPago },
+      { where: { id: pedidoId }, fields: ["medioPago"], transaction: this.t }
+    );
+  }
+
+  /**
    * @description Guarda cuándo se avisó que la clienta transfirió y el plazo que
    * abre el aviso. Como guardarSeguimiento, arma el objeto acá: no puede tocar
    * otra columna.

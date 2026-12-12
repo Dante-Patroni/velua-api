@@ -2307,6 +2307,51 @@
           }
         }
       },
+      "CambioMedioEntrada": {
+        "type": "object",
+        "required": [
+          "medioPago"
+        ],
+        "properties": {
+          "medioPago": {
+            "type": "string",
+            "enum": [
+              "efectivo",
+              "transferencia"
+            ],
+            "description": "Medio nuevo. Nunca Mercado Pago."
+          },
+          "confirmaSinPago": {
+            "type": "boolean",
+            "default": false,
+            "description": "Obligatorio en true si la compradora avisó una transferencia: confirma que se revisó el banco y el dinero no llegó. Solo vale el booleano, no el texto \"true\"."
+          }
+        }
+      },
+      "CambioMedioResultado": {
+        "type": "object",
+        "required": [
+          "cambiado",
+          "numero"
+        ],
+        "properties": {
+          "cambiado": {
+            "type": "boolean",
+            "description": "False si la venta ya tenía ese medio."
+          },
+          "numero": {
+            "type": "string",
+            "example": "VEL-4K7Q2X"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "MISMO_MEDIO"
+            ],
+            "description": "Solo cuando cambiado es false."
+          }
+        }
+      },
       "AvisoRegistrado": {
         "type": "object",
         "required": [
@@ -4829,6 +4874,79 @@
           },
           "409": {
             "description": "PEDIDO_NO_PAGABLE (no es por transferencia, o está cancelado o devuelto) o PEDIDO_YA_PAGADO.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/pedidos/{id}/medio-pago": {
+      "patch": {
+        "tags": [
+          "Admin - Pedidos"
+        ],
+        "summary": "Cambiar el medio de pago de una venta en persona sin cobrar",
+        "description": "Solo el admin (PAGOS_CONFIRMAR). Solo ventas del panel (canal panel), entre efectivo y transferencia, con el pago pendiente y sin cancelar. Cambia solo el medio: el total y los ajustes no se recalculan, porque el precio se acordó en persona al cargar la venta. Queda un evento con los dos medios, el total y el usuario. Si la compradora avisó una transferencia, hace falta confirmaSinPago en true. Pedir el medio que ya tiene no cambia nada.\n",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdRuta"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CambioMedioEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Medio cambiado, o sin cambios si ya tenía ese medio",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CambioMedioResultado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/DatosInvalidos"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutorizado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoEncontrado"
+          },
+          "409": {
+            "description": "PEDIDO_NO_PAGABLE (no es una venta del panel en efectivo o transferencia, ya se cobró o está cancelada) o COMPROBANTE_INFORMADO (hubo aviso de transferencia y falta confirmaSinPago).\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MEDIO_PAGO_NO_DISPONIBLE (el medio nuevo no está habilitado en el panel).",
             "content": {
               "application/json": {
                 "schema": {
