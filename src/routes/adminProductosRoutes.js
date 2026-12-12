@@ -11,6 +11,17 @@ const { PERMISOS } = require("../config/permisos");
 
 const router = express.Router();
 
+/**
+ * @description Peso de una variante: número entero de 1 a 5000 gramos. Es un dato
+ * de precio (define el costo del envío): un "100" en texto o un 0 no valen
+ * (diseno-permiso-precios.md, P4). El servicio lo vuelve a verificar.
+ * @param {*} valor - Peso recibido.
+ * @returns {boolean} true si es válido.
+ */
+const esPesoValido = (valor) =>
+  typeof valor === "number" && Number.isInteger(valor) && valor >= 1 && valor <= 5000;
+const MENSAJE_PESO = "El peso es un número entero de 1 a 5000 gramos";
+
 const SequelizeImagenRepository = require("../repositories/sequelize/SequelizeImagenRepository");
 const CloudinaryStorage = require("../almacenamiento/CloudinaryStorage");
 const { ImagenAdminService } = require("../services/ImagenAdminService");
@@ -100,7 +111,10 @@ const camposVariante = (prefijo) => {
       .optional()
       .isInt({ min: 0 })
       .withMessage("El stock tiene que ser un entero de cero o más"),
-    body(`${nombre}pesoGramos`).optional({ values: "null" }).isInt({ min: 0 }),
+    body(`${nombre}pesoGramos`)
+      .optional({ values: "null" })
+      .custom(esPesoValido)
+      .withMessage(MENSAJE_PESO),
   ];
 };
 
@@ -471,7 +485,7 @@ router.patch(
     body("nombre").optional().isString().trim().isLength({ min: 1, max: 80 }),
     body("sku").optional({ values: "null" }).isString().trim().isLength({ max: 60 }),
     body("stock").optional().isInt({ min: 0 }),
-    body("pesoGramos").optional({ values: "null" }).isInt({ min: 0 }),
+    body("pesoGramos").optional({ values: "null" }).custom(esPesoValido).withMessage(MENSAJE_PESO),
     manejarErroresValidacion,
   ],
   controller.actualizarVariante

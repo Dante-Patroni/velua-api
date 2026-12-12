@@ -1,5 +1,8 @@
 const ProductoAdminService = require("../../src/services/ProductoAdminService");
 
+/** Sesión del panel: cada cambio de catálogo queda registrado con su usuario. */
+const SESION = { usuarioId: 7 };
+
 /**
  * Producto como lo devuelve el repositorio.
  */
@@ -36,14 +39,18 @@ describe("ProductoAdminService, fecha de lanzamiento", () => {
   });
 
   const crear = (cambios = {}) =>
-    servicio.crear({ categoriaId: 4, nombre: "Éclat Noir", variantes: [variante], ...cambios });
+    servicio.crear(
+      { categoriaId: 4, nombre: "Éclat Noir", variantes: [variante], ...cambios },
+      SESION
+    );
 
   it("crea el producto con su fecha de lanzamiento", async () => {
     await crear({ disponibleDesde: "2026-11-05" });
 
     expect(repositorio.crearConVariantes).toHaveBeenCalledWith(
       expect.objectContaining({ disponibleDesde: "2026-11-05" }),
-      expect.any(Array)
+      expect.any(Array),
+      7
     );
   });
 
@@ -52,7 +59,8 @@ describe("ProductoAdminService, fecha de lanzamiento", () => {
 
     expect(repositorio.crearConVariantes).toHaveBeenCalledWith(
       expect.objectContaining({ disponibleDesde: null }),
-      expect.any(Array)
+      expect.any(Array),
+      7
     );
   });
 

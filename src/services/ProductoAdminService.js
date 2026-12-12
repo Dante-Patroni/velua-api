@@ -3,6 +3,24 @@ const { esFechaDia } = require("./estadoVenta");
 
 const LARGO_SLUG = 160;
 
+/** Rango del peso de una variante, en gramos (diseno-permiso-precios.md, P4). */
+const PESO_MINIMO_GRAMOS = 1;
+const PESO_MAXIMO_GRAMOS = 5000;
+
+/**
+ * @description Exige el usuario de la sesión: cada cambio de precio, peso o estado
+ * queda en el registro con quién lo hizo.
+ * @param {*} usuarioId - Id del usuario.
+ * @param {string} metodo - Para el mensaje.
+ * @returns {void}
+ * @throws {Error} Si falta (error de programación, no del usuario).
+ */
+const exigirUsuario = (usuarioId, metodo) => {
+  if (!Number.isInteger(usuarioId)) {
+    throw new Error(`${metodo}: falta el usuario de la sesión`);
+  }
+};
+
 /**
  * @description Crea un error de datos inválidos con el detalle por campo.
  * @param {Object} details - Mensajes por campo.
@@ -200,21 +218,26 @@ class ProductoAdminService {
    * @param {boolean} [datos.destacado] - Si aparece en la portada.
    * @param {string|null} [datos.disponibleDesde] - Día de lanzamiento (AAAA-MM-DD). Hasta ese día no se vende.
    * @param {Array<Object>} datos.variantes - Variantes, al menos una.
+   * @param {{usuarioId: number}} sesion - Usuario de la sesión, para el registro de cambios.
    * @returns {Promise<Object>} Producto creado.
    * @throws {Error} DATOS_INVALIDOS, SIN_VARIANTES, CONFLICTO_DE_DATOS
    */
-  async crear({
-    categoriaId,
-    nombre,
-    slug,
-    descripcionCorta,
-    descripcion,
-    ingredientes,
-    modoUso,
-    destacado = false,
-    disponibleDesde,
-    variantes,
-  }) {
+  async crear(
+    {
+      categoriaId,
+      nombre,
+      slug,
+      descripcionCorta,
+      descripcion,
+      ingredientes,
+      modoUso,
+      destacado = false,
+      disponibleDesde,
+      variantes,
+    },
+    { usuarioId } = {}
+  ) {
+    exigirUsuario(usuarioId, "crear");
     if (!Array.isArray(variantes) || variantes.length === 0) {
       throw new Error("SIN_VARIANTES");
     }
@@ -255,7 +278,8 @@ class ProductoAdminService {
         destacado: Boolean(destacado),
         disponibleDesde: fechaLanzamiento,
       },
-      preparadas
+      preparadas,
+      usuarioId
     );
 
     return this.obtener(creado.id);
@@ -323,16 +347,18 @@ class ProductoAdminService {
    * @description Publica o despublica un producto.
    * @param {number} id - Id del producto.
    * @param {boolean} activo - Estado nuevo.
+   * @param {{usuarioId: number}} sesion - Usuario de la sesión, para el registro de cambios.
    * @returns {Promise<Object>} Producto con su estado nuevo.
    * @throws {Error} NO_ENCONTRADO
    */
-  async cambiarEstado(id, activo) {
+  async cambiarEstado(id, activo, { usuarioId } = {}) {
+    exigirUsuario(usuarioId, "cambiarEstado");
     const actual = await this.productoRepository.buscarPorId(id);
     if (!actual) {
       throw new Error("NO_ENCONTRADO");
     }
     if (Boolean(actual.activo) !== activo) {
-      await this.productoRepository.actualizar(id, { activo });
+      await this.productoRepository.cambiarEstadoProducto(id, activo, usuarioId);
     }
     return this.obtener(id);
   }
@@ -376,10 +402,12 @@ class ProductoAdminService {
    * @description Agrega una variante a un producto existente.
    * @param {number} productoId - Id del producto.
    * @param {Object} datos - Datos de la variante.
+   * @param {{usuarioId: number}} sesion - Usuario de la sesión, para el registro de cambios.
    * @returns {Promise<Object>} Producto con la variante nueva.
    * @throws {Error} NO_ENCONTRADO, DATOS_INVALIDOS, CONFLICTO_DE_DATOS
    */
-  async agregarVariante(productoId, datos) {
+  async agregarVariante(productoId, datos, { usuarioId } = {}) {
+    exigirUsuario(usuarioId, "agregarVariante");
     const producto = await this.productoRepository.buscarPorId(productoId);
     if (!producto) {
       throw new Error("NO_ENCONTRADO");
@@ -390,7 +418,7 @@ class ProductoAdminService {
       throw new Error("CONFLICTO_DE_DATOS");
     }
 
-    await this.productoRepository.crearVariante(productoId, preparada);
+    await this.productoRepository.crearVariante(productoId, preparada, usuarioId);
     return this.obtener(productoId);
   }
 
@@ -399,10 +427,12 @@ class ProductoAdminService {
    * @param {number} productoId - Id del producto.
    * @param {number} varianteId - Id de la variante.
    * @param {Object} cambios - Campos a modificar.
+   * @param {{usuarioId: number}} sesion - Usuario de la sesión, para el registro de cambios.
    * @returns {Promise<Object>} Producto con la variante actualizada.
    * @throws {Error} NO_ENCONTRADO, DATOS_INVALIDOS, CONFLICTO_DE_DATOS
    */
-  async actualizarVariante(productoId, varianteId, cambios) {
+  async actualizarVariante(productoId, varianteId, cambios, { usuarioId } = {}) {
+    exigirUsuario(usuarioId, "actualizarVariante");
     const producto = await this.productoRepository.buscarPorId(productoId);
     if (!producto) {
       throw new Error("NO_ENCONTRADO");
@@ -417,7 +447,7 @@ class ProductoAdminService {
     if (cambios.nombre !== undefined) aplicar.nombre = cambios.nombre.trim();
     if (cambios.stock !== undefined) aplicar.stock = this.#stockValido(cambios.stock);
     if (cambios.pesoGramos !== undefined) {
-      aplicar.pesoGramos = cambios.pesoGramos === null ? null : Number(cambios.pesoGramos);
+      aplicar.pesoGramos = this.#pesoValido(cambios.pesoGramos);
     }
 
     if (cambios.sku !== undefined) {
@@ -441,7 +471,7 @@ class ProductoAdminService {
     }
 
     if (Object.keys(aplicar).length > 0) {
-      await this.productoRepository.actualizarVariante(varianteId, aplicar);
+      await this.productoRepository.actualizarVariante(varianteId, aplicar, usuarioId);
     }
 
     return this.obtener(productoId);
@@ -455,10 +485,12 @@ class ProductoAdminService {
    * @param {number} productoId - Id del producto.
    * @param {number} varianteId - Id de la variante.
    * @param {boolean} activa - Estado nuevo.
+   * @param {{usuarioId: number}} sesion - Usuario de la sesión, para el registro de cambios.
    * @returns {Promise<Object>} Producto con la variante actualizada.
    * @throws {Error} NO_ENCONTRADO, ULTIMA_VARIANTE_ACTIVA
    */
-  async cambiarEstadoVariante(productoId, varianteId, activa) {
+  async cambiarEstadoVariante(productoId, varianteId, activa, { usuarioId } = {}) {
+    exigirUsuario(usuarioId, "cambiarEstadoVariante");
     const producto = await this.productoRepository.buscarPorId(productoId);
     if (!producto) {
       throw new Error("NO_ENCONTRADO");
@@ -476,7 +508,7 @@ class ProductoAdminService {
     }
 
     if (Boolean(variante.activa) !== activa) {
-      await this.productoRepository.actualizarVariante(varianteId, { activa });
+      await this.productoRepository.actualizarVariante(varianteId, { activa }, usuarioId);
     }
 
     return this.obtener(productoId);
@@ -509,11 +541,34 @@ class ProductoAdminService {
       precioAnterior,
       stock: this.#stockValido(variante.stock, prefijo),
       pesoGramos:
-        variante.pesoGramos === null || variante.pesoGramos === undefined
-          ? null
-          : Number(variante.pesoGramos),
+        variante.pesoGramos === undefined ? null : this.#pesoValido(variante.pesoGramos, prefijo),
       activa: true,
     };
+  }
+
+  /**
+   * @description Valida el peso de una variante: entero de 1 a 5000 gramos, o null
+   * para borrarlo. Es un dato de precio (define el costo del envío): no se convierte
+   * con `Number()`, que acepta "100", "1e3" o "" (diseno-permiso-precios.md, P4).
+   * @param {*} valor - Peso recibido.
+   * @param {string} [prefijo] - Prefijo del campo para el detalle del error.
+   * @returns {number|null} El peso válido.
+   * @throws {Error} DATOS_INVALIDOS
+   */
+  #pesoValido(valor, prefijo = "") {
+    if (valor === null) return null;
+    const valido =
+      typeof valor === "number" &&
+      Number.isInteger(valor) &&
+      valor >= PESO_MINIMO_GRAMOS &&
+      valor <= PESO_MAXIMO_GRAMOS;
+    if (!valido) {
+      const campo = prefijo ? `${prefijo}.pesoGramos` : "pesoGramos";
+      throw datosInvalidos({
+        [campo]: `El peso es un número entero de ${PESO_MINIMO_GRAMOS} a ${PESO_MAXIMO_GRAMOS} gramos`,
+      });
+    }
+    return valor;
   }
 
   /**

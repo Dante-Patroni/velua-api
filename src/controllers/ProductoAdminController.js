@@ -56,7 +56,7 @@ class ProductoAdminController {
    */
   crear = async (req, res) => {
     try {
-      res.status(201).json(await this.servicio.crear(req.body));
+      res.status(201).json(await this.servicio.crear(req.body, { usuarioId: req.usuario.id }));
     } catch (error) {
       manejarErrorHttp(error, res);
     }
@@ -84,7 +84,11 @@ class ProductoAdminController {
    */
   cambiarEstado = async (req, res) => {
     try {
-      res.status(200).json(await this.servicio.cambiarEstado(req.params.id, req.body.activo));
+      res.status(200).json(
+        await this.servicio.cambiarEstado(req.params.id, req.body.activo, {
+          usuarioId: req.usuario.id,
+        })
+      );
     } catch (error) {
       manejarErrorHttp(error, res);
     }
@@ -98,7 +102,11 @@ class ProductoAdminController {
    */
   agregarVariante = async (req, res) => {
     try {
-      res.status(201).json(await this.servicio.agregarVariante(req.params.id, req.body));
+      res.status(201).json(
+        await this.servicio.agregarVariante(req.params.id, req.body, {
+          usuarioId: req.usuario.id,
+        })
+      );
     } catch (error) {
       manejarErrorHttp(error, res);
     }
@@ -115,7 +123,8 @@ class ProductoAdminController {
       const producto = await this.servicio.actualizarVariante(
         req.params.id,
         req.params.varianteId,
-        req.body
+        req.body,
+        { usuarioId: req.usuario.id }
       );
       res.status(200).json(producto);
     } catch (error) {
@@ -134,7 +143,8 @@ class ProductoAdminController {
       const producto = await this.servicio.cambiarEstadoVariante(
         req.params.id,
         req.params.varianteId,
-        req.body.activa
+        req.body.activa,
+        { usuarioId: req.usuario.id }
       );
       res.status(200).json(producto);
     } catch (error) {

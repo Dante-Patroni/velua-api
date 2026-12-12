@@ -1001,7 +1001,8 @@
           },
           "pesoGramos": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 1,
+            "maximum": 5000,
             "nullable": true
           }
         }
@@ -1047,7 +1048,8 @@
           },
           "pesoGramos": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 1,
+            "maximum": 5000,
             "nullable": true
           }
         }

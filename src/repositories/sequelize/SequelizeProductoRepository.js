@@ -2,6 +2,7 @@ const { Op, literal } = require("sequelize");
 const ProductoRepository = require("../ProductoRepository");
 const { contiene } = require("./condiciones");
 const { entradaPropia } = require("../../utils/entradaPropia");
+const { filasDeVariante, filasDeProducto } = require("../../services/catalogo/registroCambios");
 
 /**
  * @description Subconsultas que resumen las variantes y las imágenes de cada
@@ -165,16 +166,31 @@ class SequelizeProductoRepository extends ProductoRepository {
    * Si falla una variante, no queda el producto suelto sin nada que vender.
    * @param {Object} producto - Datos del producto.
    * @param {Array<Object>} variantes - Variantes a crear.
+   * @param {number} usuarioId - Usuario de la sesión, para el registro de cambios.
    * @returns {Promise<Object>} Producto creado.
    */
-  crearConVariantes(producto, variantes) {
+  crearConVariantes(producto, variantes, usuarioId) {
     return this.models.sequelize.transaction(async (transaction) => {
       const creado = await this.models.Producto.create(producto, { transaction });
 
-      await this.models.Variante.bulkCreate(
-        variantes.map((v) => ({ ...v, productoId: creado.id })),
-        { transaction, validate: true }
-      );
+      // Una por una (no bulkCreate): cada alta necesita su id para el registro.
+      const filas = [];
+      for (const datos of variantes) {
+        const variante = await this.models.Variante.create(
+          { ...datos, productoId: creado.id },
+          { transaction }
+        );
+        filas.push(
+          ...filasDeVariante({
+            productoId: creado.id,
+            varianteId: variante.id,
+            antes: null,
+            cambios: datos,
+            usuarioId,
+          })
+        );
+      }
+      await this.#registrar(filas, transaction);
 
       return creado.toJSON();
     });
@@ -194,21 +210,95 @@ class SequelizeProductoRepository extends ProductoRepository {
    * @description Agrega una variante a un producto existente.
    * @param {number} productoId - Id del producto.
    * @param {Object} datos - Datos de la variante.
+   * @param {number} usuarioId - Usuario de la sesión, para el registro de cambios.
    * @returns {Promise<Object>} Variante creada.
    */
-  async crearVariante(productoId, datos) {
-    const variante = await this.models.Variante.create({ ...datos, productoId });
-    return variante.toJSON();
+  crearVariante(productoId, datos, usuarioId) {
+    return this.models.sequelize.transaction(async (transaction) => {
+      const variante = await this.models.Variante.create({ ...datos, productoId }, { transaction });
+      await this.#registrar(
+        filasDeVariante({
+          productoId,
+          varianteId: variante.id,
+          antes: null,
+          cambios: datos,
+          usuarioId,
+        }),
+        transaction
+      );
+      return variante.toJSON();
+    });
   }
 
   /**
-   * @description Actualiza una variante.
+   * @description Actualiza una variante y registra los cambios de precio, precio
+   * anterior, peso y estado. La variante se bloquea (`FOR UPDATE`) antes de leer el
+   * «antes»: dos cambios a la vez quedan en orden y cada fila del registro tiene el
+   * valor anterior real (diseno-permiso-precios.md, P5 y P6).
    * @param {number} varianteId - Id de la variante.
    * @param {Object} cambios - Campos a modificar.
+   * @param {number} usuarioId - Usuario de la sesión, para el registro de cambios.
    * @returns {Promise<void>}
    */
-  async actualizarVariante(varianteId, cambios) {
-    await this.models.Variante.update(cambios, { where: { id: varianteId } });
+  actualizarVariante(varianteId, cambios, usuarioId) {
+    return this.models.sequelize.transaction(async (transaction) => {
+      const antes = await this.models.Variante.findByPk(varianteId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!antes) {
+        throw new Error("NO_ENCONTRADO");
+      }
+      await this.models.Variante.update(cambios, { where: { id: varianteId }, transaction });
+      await this.#registrar(
+        filasDeVariante({
+          productoId: antes.productoId,
+          varianteId: antes.id,
+          antes: antes.get({ plain: true }),
+          cambios,
+          usuarioId,
+        }),
+        transaction
+      );
+    });
+  }
+
+  /**
+   * @description Activa o desactiva un producto y registra el cambio, con el
+   * producto bloqueado (diseno-permiso-precios.md, P8).
+   * @param {number} productoId - Id del producto.
+   * @param {boolean} activo - Estado nuevo.
+   * @param {number} usuarioId - Usuario de la sesión, para el registro de cambios.
+   * @returns {Promise<void>}
+   */
+  cambiarEstadoProducto(productoId, activo, usuarioId) {
+    return this.models.sequelize.transaction(async (transaction) => {
+      const antes = await this.models.Producto.findByPk(productoId, {
+        attributes: ["id", "activo"],
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!antes) {
+        throw new Error("NO_ENCONTRADO");
+      }
+      await this.models.Producto.update({ activo }, { where: { id: productoId }, transaction });
+      await this.#registrar(
+        filasDeProducto({ productoId, activoAntes: antes.activo, activo, usuarioId }),
+        transaction
+      );
+    });
+  }
+
+  /**
+   * @description Escribe filas del registro de cambios en la transacción dada.
+   * @param {Array<Object>} filas - Filas de `cambios_catalogo`.
+   * @param {Object} transaction - Transacción de Sequelize.
+   * @returns {Promise<void>}
+   */
+  async #registrar(filas, transaction) {
+    if (filas.length > 0) {
+      await this.models.CambioCatalogo.bulkCreate(filas, { transaction });
+    }
   }
 
   /**
