@@ -56,9 +56,11 @@ class ProductoRepository {
    * quedaría inválido.
    * @param {Object} _producto - Datos del producto.
    * @param {Array<Object>} _variantes - Variantes a crear.
+   * @param {number} _usuarioId - Usuario de la sesión: el alta de precio y peso
+   *   queda en el registro de cambios, en la misma transacción.
    * @returns {Promise<Object>} Producto creado.
    */
-  async crearConVariantes(_producto, _variantes) {
+  async crearConVariantes(_producto, _variantes, _usuarioId) {
     throw new Error("Metodo crearConVariantes no implementado");
   }
 
@@ -76,19 +78,23 @@ class ProductoRepository {
    * @description Agrega una variante a un producto existente.
    * @param {number} _productoId - Id del producto.
    * @param {Object} _datos - Datos de la variante.
+   * @param {number} _usuarioId - Usuario de la sesión, para el registro de cambios.
    * @returns {Promise<Object>} Variante creada.
    */
-  async crearVariante(_productoId, _datos) {
+  async crearVariante(_productoId, _datos, _usuarioId) {
     throw new Error("Metodo crearVariante no implementado");
   }
 
   /**
-   * @description Actualiza una variante.
+   * @description Actualiza una variante y registra los cambios de precio, precio
+   * anterior, peso y estado, en una transacción con la variante bloqueada (el
+   * «antes» del registro es el real).
    * @param {number} _varianteId - Id de la variante.
    * @param {Object} _cambios - Campos a modificar.
+   * @param {number} _usuarioId - Usuario de la sesión, para el registro de cambios.
    * @returns {Promise<void>}
    */
-  async actualizarVariante(_varianteId, _cambios) {
+  async actualizarVariante(_varianteId, _cambios, _usuarioId) {
     throw new Error("Metodo actualizarVariante no implementado");
   }
 
@@ -118,6 +124,18 @@ class ProductoRepository {
    */
   async borrar(_productoId) {
     throw new Error("Metodo borrar no implementado");
+  }
+
+  /**
+   * @description Activa o desactiva un producto y registra el cambio, en una
+   * transacción con el producto bloqueado.
+   * @param {number} _productoId - Id del producto.
+   * @param {boolean} _activo - Estado nuevo.
+   * @param {number} _usuarioId - Usuario de la sesión, para el registro.
+   * @returns {Promise<void>}
+   */
+  async cambiarEstadoProducto(_productoId, _activo, _usuarioId) {
+    throw new Error("Metodo cambiarEstadoProducto no implementado");
   }
 }
 

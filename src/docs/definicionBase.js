@@ -730,7 +730,7 @@ module.exports = {
             example: "9900",
           },
           stock: { type: "integer", minimum: 0, default: 0 },
-          pesoGramos: { type: "integer", minimum: 0, nullable: true },
+          pesoGramos: { type: "integer", minimum: 1, maximum: 5000, nullable: true },
         },
       },
       VarianteCambios: {
@@ -746,7 +746,7 @@ module.exports = {
             description: "En null quita la oferta.",
           },
           stock: { type: "integer", minimum: 0 },
-          pesoGramos: { type: "integer", minimum: 0, nullable: true },
+          pesoGramos: { type: "integer", minimum: 1, maximum: 5000, nullable: true },
         },
       },
       ProductoEntrada: {

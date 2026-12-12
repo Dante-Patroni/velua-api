@@ -1,5 +1,8 @@
 const ProductoAdminService = require("../../src/services/ProductoAdminService");
 
+/** Sesión del panel: cada cambio de catálogo queda registrado con su usuario. */
+const SESION = { usuarioId: 7 };
+
 /**
  * Variante como la devuelve el repositorio.
  */
@@ -53,6 +56,7 @@ describe("ProductoAdminService", () => {
       actualizar: jest.fn().mockResolvedValue(undefined),
       crearVariante: jest.fn().mockResolvedValue({ id: 11 }),
       actualizarVariante: jest.fn().mockResolvedValue(undefined),
+      cambiarEstadoProducto: jest.fn().mockResolvedValue(undefined),
     };
     servicio = new ProductoAdminService(repositorio);
   });
@@ -153,15 +157,17 @@ describe("ProductoAdminService", () => {
     };
 
     it("rechaza un producto sin variantes", async () => {
-      await expect(servicio.crear({ ...base, variantes: [] })).rejects.toThrow("SIN_VARIANTES");
+      await expect(servicio.crear({ ...base, variantes: [] }, SESION)).rejects.toThrow(
+        "SIN_VARIANTES"
+      );
       expect(repositorio.crearConVariantes).not.toHaveBeenCalled();
     });
 
     it("rechaza una categoría que no existe, indicando el campo", async () => {
       repositorio.existeCategoria.mockResolvedValue(false);
 
-      await expect(servicio.crear(base)).rejects.toThrow("DATOS_INVALIDOS");
-      await servicio.crear(base).catch((e) => {
+      await expect(servicio.crear(base, SESION)).rejects.toThrow("DATOS_INVALIDOS");
+      await servicio.crear(base, SESION).catch((e) => {
         expect(e.details).toHaveProperty("categoriaId");
       });
     });
@@ -169,7 +175,7 @@ describe("ProductoAdminService", () => {
     it("rechaza una categoría que tiene hijas", async () => {
       repositorio.categoriaTieneHijas.mockResolvedValue(true);
 
-      await expect(servicio.crear(base)).rejects.toMatchObject({
+      await expect(servicio.crear(base, SESION)).rejects.toMatchObject({
         message: "DATOS_INVALIDOS",
         details: { categoriaId: expect.any(String) },
       });
@@ -177,58 +183,69 @@ describe("ProductoAdminService", () => {
     });
 
     it("genera el slug del nombre", async () => {
-      await servicio.crear({ ...base, nombre: "Soleil d’Été" });
+      await servicio.crear({ ...base, nombre: "Soleil d’Été" }, SESION);
 
       expect(repositorio.crearConVariantes).toHaveBeenCalledWith(
         expect.objectContaining({ slug: "soleil-d-ete" }),
-        expect.any(Array)
+        expect.any(Array),
+        7
       );
     });
 
     it("agrega sufijo si el slug generado está tomado", async () => {
       repositorio.existeSlug.mockImplementation(async (s) => s === "velours");
 
-      await servicio.crear({ ...base, nombre: "Velours" });
+      await servicio.crear({ ...base, nombre: "Velours" }, SESION);
 
       expect(repositorio.crearConVariantes).toHaveBeenCalledWith(
         expect.objectContaining({ slug: "velours-2" }),
-        expect.any(Array)
+        expect.any(Array),
+        7
       );
     });
 
     it("rechaza un slug elegido a mano que ya existe", async () => {
       repositorio.existeSlug.mockResolvedValue(true);
 
-      await expect(servicio.crear({ ...base, slug: "eclat-noir" })).rejects.toThrow(
+      await expect(servicio.crear({ ...base, slug: "eclat-noir" }, SESION)).rejects.toThrow(
         "CONFLICTO_DE_DATOS"
       );
     });
 
     it("normaliza los importes a dos decimales", async () => {
-      await servicio.crear({
-        ...base,
-        variantes: [{ nombre: "100 g", precio: "8500", stock: 1 }],
-      });
+      await servicio.crear(
+        {
+          ...base,
+          variantes: [{ nombre: "100 g", precio: "8500", stock: 1 }],
+        },
+        SESION
+      );
 
       const [, variantes] = repositorio.crearConVariantes.mock.calls[0];
       expect(variantes[0].precio).toBe("8500.00");
     });
 
     it("acepta la coma como separador decimal", async () => {
-      await servicio.crear({
-        ...base,
-        variantes: [{ nombre: "100 g", precio: "8500,75", stock: 1 }],
-      });
+      await servicio.crear(
+        {
+          ...base,
+          variantes: [{ nombre: "100 g", precio: "8500,75", stock: 1 }],
+        },
+        SESION
+      );
 
       const [, variantes] = repositorio.crearConVariantes.mock.calls[0];
       expect(variantes[0].precio).toBe("8500.75");
     });
 
     it("no pierde precisión con importes grandes", async () => {
-      await servicio.crear({
-        ...base,
-        variantes: [{ nombre: "100 g", precio: "9999999999.99", stock: 1 }],
-      });
+      await servicio.crear(
+        {
+          ...base,
+          variantes: [{ nombre: "100 g", precio: "9999999999.99", stock: 1 }],
+        },
+        SESION
+      );
 
       const [, variantes] = repositorio.crearConVariantes.mock.calls[0];
       expect(variantes[0].precio).toBe("9999999999.99");
@@ -236,41 +253,56 @@ describe("ProductoAdminService", () => {
 
     it("rechaza un precio que no es un importe", async () => {
       await expect(
-        servicio.crear({ ...base, variantes: [{ nombre: "A", precio: "ocho mil", stock: 1 }] })
+        servicio.crear(
+          { ...base, variantes: [{ nombre: "A", precio: "ocho mil", stock: 1 }] },
+          SESION
+        )
       ).rejects.toThrow("DATOS_INVALIDOS");
     });
 
     it("rechaza un precio con más de dos decimales", async () => {
       await expect(
-        servicio.crear({ ...base, variantes: [{ nombre: "A", precio: "8500.123", stock: 1 }] })
+        servicio.crear(
+          { ...base, variantes: [{ nombre: "A", precio: "8500.123", stock: 1 }] },
+          SESION
+        )
       ).rejects.toThrow("DATOS_INVALIDOS");
     });
 
     it("rechaza un precio anterior menor que el actual", async () => {
       // Sin esto la tienda mostraria un descuento negativo
       await expect(
-        servicio.crear({
-          ...base,
-          variantes: [{ nombre: "A", precio: "8500", precioAnterior: "8000", stock: 1 }],
-        })
+        servicio.crear(
+          {
+            ...base,
+            variantes: [{ nombre: "A", precio: "8500", precioAnterior: "8000", stock: 1 }],
+          },
+          SESION
+        )
       ).rejects.toThrow("DATOS_INVALIDOS");
     });
 
     it("rechaza un precio anterior igual al actual", async () => {
       // Es el bug del "0% OFF" que tienen las dos tiendas del rubro que miramos
       await expect(
-        servicio.crear({
-          ...base,
-          variantes: [{ nombre: "A", precio: "8500", precioAnterior: "8500.00", stock: 1 }],
-        })
+        servicio.crear(
+          {
+            ...base,
+            variantes: [{ nombre: "A", precio: "8500", precioAnterior: "8500.00", stock: 1 }],
+          },
+          SESION
+        )
       ).rejects.toThrow("DATOS_INVALIDOS");
     });
 
     it("acepta un precio anterior mayor", async () => {
-      await servicio.crear({
-        ...base,
-        variantes: [{ nombre: "A", precio: "8500", precioAnterior: "9900", stock: 1 }],
-      });
+      await servicio.crear(
+        {
+          ...base,
+          variantes: [{ nombre: "A", precio: "8500", precioAnterior: "9900", stock: 1 }],
+        },
+        SESION
+      );
 
       const [, variantes] = repositorio.crearConVariantes.mock.calls[0];
       expect(variantes[0].precioAnterior).toBe("9900.00");
@@ -278,36 +310,39 @@ describe("ProductoAdminService", () => {
 
     it("rechaza SKU repetidos en la misma carga", async () => {
       await expect(
-        servicio.crear({
-          ...base,
-          variantes: [
-            { nombre: "A", precio: "1", stock: 0, sku: "IGUAL" },
-            { nombre: "B", precio: "2", stock: 0, sku: "IGUAL" },
-          ],
-        })
+        servicio.crear(
+          {
+            ...base,
+            variantes: [
+              { nombre: "A", precio: "1", stock: 0, sku: "IGUAL" },
+              { nombre: "B", precio: "2", stock: 0, sku: "IGUAL" },
+            ],
+          },
+          SESION
+        )
       ).rejects.toThrow("DATOS_INVALIDOS");
     });
 
     it("rechaza un stock negativo", async () => {
       await expect(
-        servicio.crear({ ...base, variantes: [{ nombre: "A", precio: "1", stock: -3 }] })
+        servicio.crear({ ...base, variantes: [{ nombre: "A", precio: "1", stock: -3 }] }, SESION)
       ).rejects.toThrow("DATOS_INVALIDOS");
     });
 
     it("rechaza un stock con decimales", async () => {
       await expect(
-        servicio.crear({ ...base, variantes: [{ nombre: "A", precio: "1", stock: 2.5 }] })
+        servicio.crear({ ...base, variantes: [{ nombre: "A", precio: "1", stock: 2.5 }] }, SESION)
       ).rejects.toThrow("DATOS_INVALIDOS");
     });
 
     it("rechaza una variante sin nombre", async () => {
       await expect(
-        servicio.crear({ ...base, variantes: [{ precio: "1", stock: 1 }] })
+        servicio.crear({ ...base, variantes: [{ precio: "1", stock: 1 }] }, SESION)
       ).rejects.toThrow("DATOS_INVALIDOS");
     });
 
     it("crea el producto activo y las variantes activas", async () => {
-      await servicio.crear(base);
+      await servicio.crear(base, SESION);
 
       const [producto, variantes] = repositorio.crearConVariantes.mock.calls[0];
       expect(producto.activo).toBe(true);
@@ -362,17 +397,17 @@ describe("ProductoAdminService", () => {
 
   describe("cambiarEstado", () => {
     it("despublica un producto activo", async () => {
-      await servicio.cambiarEstado(1, false);
+      await servicio.cambiarEstado(1, false, SESION);
 
-      expect(repositorio.actualizar).toHaveBeenCalledWith(1, { activo: false });
+      expect(repositorio.cambiarEstadoProducto).toHaveBeenCalledWith(1, false, 7);
     });
 
     it("no escribe si el estado ya es el pedido", async () => {
       repositorio.buscarPorId.mockResolvedValue(productoCrudo({ activo: 0 }));
 
-      await servicio.cambiarEstado(1, false);
+      await servicio.cambiarEstado(1, false, SESION);
 
-      expect(repositorio.actualizar).not.toHaveBeenCalled();
+      expect(repositorio.cambiarEstadoProducto).not.toHaveBeenCalled();
     });
   });
 
@@ -447,58 +482,67 @@ describe("ProductoAdminService", () => {
       repositorio.existeSku.mockResolvedValue(true);
 
       await expect(
-        servicio.agregarVariante(1, { nombre: "60 g", precio: "5500", stock: 3, sku: "VEL-100" })
+        servicio.agregarVariante(
+          1,
+          { nombre: "60 g", precio: "5500", stock: 3, sku: "VEL-100" },
+          SESION
+        )
       ).rejects.toThrow("CONFLICTO_DE_DATOS");
       expect(repositorio.crearVariante).not.toHaveBeenCalled();
     });
 
     it("agrega la variante al producto", async () => {
-      await servicio.agregarVariante(1, { nombre: "60 g", precio: "5500", stock: 3 });
+      await servicio.agregarVariante(1, { nombre: "60 g", precio: "5500", stock: 3 }, SESION);
 
       expect(repositorio.crearVariante).toHaveBeenCalledWith(
         1,
-        expect.objectContaining({ nombre: "60 g", precio: "5500.00", activa: true })
+        expect.objectContaining({ nombre: "60 g", precio: "5500.00", activa: true }),
+        7
       );
     });
   });
 
   describe("actualizarVariante", () => {
     it("rechaza una variante que no es de ese producto", async () => {
-      await expect(servicio.actualizarVariante(1, 999, { stock: 5 })).rejects.toThrow(
+      await expect(servicio.actualizarVariante(1, 999, { stock: 5 }, SESION)).rejects.toThrow(
         "NO_ENCONTRADO"
       );
     });
 
     it("actualiza solo el stock", async () => {
-      await servicio.actualizarVariante(1, 10, { stock: 25 });
+      await servicio.actualizarVariante(1, 10, { stock: 25 }, SESION);
 
-      expect(repositorio.actualizarVariante).toHaveBeenCalledWith(10, { stock: 25 });
+      expect(repositorio.actualizarVariante).toHaveBeenCalledWith(10, { stock: 25 }, 7);
     });
 
     it("valida el precio anterior contra el precio actual si no se manda uno nuevo", async () => {
       // La variante vale 8500: poner 8000 como anterior tiene que fallar
-      await expect(servicio.actualizarVariante(1, 10, { precioAnterior: "8000" })).rejects.toThrow(
-        "DATOS_INVALIDOS"
-      );
+      await expect(
+        servicio.actualizarVariante(1, 10, { precioAnterior: "8000" }, SESION)
+      ).rejects.toThrow("DATOS_INVALIDOS");
     });
 
     it("valida el precio anterior contra el precio nuevo si se mandan los dos", async () => {
-      await servicio.actualizarVariante(1, 10, { precio: "6000", precioAnterior: "7000" });
+      await servicio.actualizarVariante(1, 10, { precio: "6000", precioAnterior: "7000" }, SESION);
 
-      expect(repositorio.actualizarVariante).toHaveBeenCalledWith(10, {
-        precio: "6000.00",
-        precioAnterior: "7000.00",
-      });
+      expect(repositorio.actualizarVariante).toHaveBeenCalledWith(
+        10,
+        {
+          precio: "6000.00",
+          precioAnterior: "7000.00",
+        },
+        7
+      );
     });
 
     it("permite quitar el precio anterior", async () => {
-      await servicio.actualizarVariante(1, 10, { precioAnterior: null });
+      await servicio.actualizarVariante(1, 10, { precioAnterior: null }, SESION);
 
-      expect(repositorio.actualizarVariante).toHaveBeenCalledWith(10, { precioAnterior: null });
+      expect(repositorio.actualizarVariante).toHaveBeenCalledWith(10, { precioAnterior: null }, 7);
     });
 
     it("excluye la propia variante al verificar el SKU", async () => {
-      await servicio.actualizarVariante(1, 10, { sku: "VEL-100-B" });
+      await servicio.actualizarVariante(1, 10, { sku: "VEL-100-B" }, SESION);
 
       expect(repositorio.existeSku).toHaveBeenCalledWith("VEL-100-B", 10);
     });
@@ -507,7 +551,7 @@ describe("ProductoAdminService", () => {
   describe("cambiarEstadoVariante", () => {
     it("no deja desactivar la última variante activa", async () => {
       // Quedaria un producto visible que no se puede comprar
-      await expect(servicio.cambiarEstadoVariante(1, 10, false)).rejects.toThrow(
+      await expect(servicio.cambiarEstadoVariante(1, 10, false, SESION)).rejects.toThrow(
         "ULTIMA_VARIANTE_ACTIVA"
       );
       expect(repositorio.actualizarVariante).not.toHaveBeenCalled();
@@ -520,9 +564,9 @@ describe("ProductoAdminService", () => {
         })
       );
 
-      await servicio.cambiarEstadoVariante(1, 10, false);
+      await servicio.cambiarEstadoVariante(1, 10, false, SESION);
 
-      expect(repositorio.actualizarVariante).toHaveBeenCalledWith(10, { activa: false });
+      expect(repositorio.actualizarVariante).toHaveBeenCalledWith(10, { activa: false }, 7);
     });
 
     it("permite reactivar una variante desactivada", async () => {
@@ -532,13 +576,15 @@ describe("ProductoAdminService", () => {
         })
       );
 
-      await servicio.cambiarEstadoVariante(1, 11, true);
+      await servicio.cambiarEstadoVariante(1, 11, true, SESION);
 
-      expect(repositorio.actualizarVariante).toHaveBeenCalledWith(11, { activa: true });
+      expect(repositorio.actualizarVariante).toHaveBeenCalledWith(11, { activa: true }, 7);
     });
 
     it("rechaza una variante de otro producto", async () => {
-      await expect(servicio.cambiarEstadoVariante(1, 999, false)).rejects.toThrow("NO_ENCONTRADO");
+      await expect(servicio.cambiarEstadoVariante(1, 999, false, SESION)).rejects.toThrow(
+        "NO_ENCONTRADO"
+      );
     });
   });
 });
