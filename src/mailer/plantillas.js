@@ -215,6 +215,13 @@ const SIGUIENTE_PASO = Object.freeze({
 });
 
 /**
+ * Transferencia sin plazo (venta en persona, desde el panel): no hay reserva que
+ * sostener, así que el aviso solo le sirve a la dueña para mirar el banco.
+ */
+const TRANSFERENCIA_SIN_PLAZO =
+  "Después de transferir, tocá «Ya transferí» en la página de tu pedido para avisarnos. Cuando confirmemos el pago, te avisamos por este medio.";
+
+/**
  * Una función por tipo de mail. Reciben los datos guardados en la cola y el
  * contexto (urlWeb y responderA), y devuelven { asunto, html, texto }.
  */
@@ -244,7 +251,10 @@ const PLANTILLAS = Object.freeze({
         `Recibimos tu pedido ${numero}.`,
         ...(lineas.length > 0 ? [lineas.join("\n")] : []),
         `Total: ${total}`,
-        SIGUIENTE_PASO[d.medioPago] ?? "Te avisamos por este medio cuando se confirme el pago.",
+        (d.medioPago === "transferencia" && !vence
+          ? TRANSFERENCIA_SIN_PLAZO
+          : SIGUIENTE_PASO[d.medioPago]) ??
+          "Te avisamos por este medio cuando se confirme el pago.",
         ...(vence
           ? [
               `Tenés tiempo de pagar y avisar hasta el ${vence}. Si no avisás antes, el pedido se cancela.`,
