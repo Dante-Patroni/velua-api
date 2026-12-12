@@ -143,6 +143,9 @@ describe("registrarCobroEfectivo", () => {
     ["AT2: un pedido de Mercado Pago", { canal: "tienda", medioPago: "mercadopago" }],
     ["AT9: una venta cancelada", { estadoPago: "cancelado", estadoPedido: "cancelado" }],
     ["AT9: pendiente pero cancelada", { estadoPedido: "cancelado" }],
+    // Casi inalcanzable (rechazado viene de Mercado Pago), pero sin este caso la
+    // condición de estado podía desaparecer sin que nada falle (revisión del #123).
+    ["un pago rechazado sin cancelar", { estadoPago: "rechazado" }],
   ])("%s: PEDIDO_NO_PAGABLE, sin escribir nada", async (_caso, cambios) => {
     const repo = crearRepositorio(venta(cambios));
 
