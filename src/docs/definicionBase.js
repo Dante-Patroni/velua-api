@@ -55,6 +55,12 @@ const FECHA_LANZAMIENTO_ENTRADA = {
 const CAMPOS_PEDIDO_PANEL = {
   id: { type: "integer", example: 12 },
   numero: { type: "string", example: "VEL-4K7Q2X" },
+  canal: {
+    type: "string",
+    enum: ["tienda", "panel"],
+    description:
+      "Por dónde entró: tienda (la clienta compró en la web) o panel (venta en persona). Sirve para mostrar u ocultar «Registrar cobro» y «Cambiar medio de pago»; quien decide es la API, que responde 409 PEDIDO_NO_PAGABLE si la venta no es del panel.",
+  },
   creadoEn: { type: "string", format: "date-time" },
   clienteNombre: {
     type: "string",

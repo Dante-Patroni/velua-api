@@ -15,6 +15,7 @@ const LIMITE_POR_DEFECTO = 20;
 const aFilaPanel = (p, ahora) => ({
   id: p.id,
   numero: p.numero,
+  canal: p.canal,
   creadoEn: p.creadoEn,
   clienteNombre: p.clienteNombre,
   total: p.total,
