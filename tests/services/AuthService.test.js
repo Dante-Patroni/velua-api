@@ -1,6 +1,6 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const { AuthService } = require("../../src/services/AuthService");
+const { AuthService, COSTO_BCRYPT } = require("../../src/services/AuthService");
 const { MENSAJES_RECHAZO } = require("../../src/services/politicaContrasena");
 
 const SECRETO = "secreto-solo-para-tests";
@@ -91,6 +91,57 @@ describe("AuthService", () => {
       await expect(servicio.login("duena@velua.com.ar", "clave-mal")).rejects.toThrow(
         "CREDENCIALES_INVALIDAS"
       );
+    });
+
+    /**
+     * Defensa contra la enumeración por tiempo. Con un mail inexistente, el servicio
+     * compara igual contra HASH_RELLENO: así ese camino tarda lo mismo que una
+     * contraseña incorrecta (unos 300 ms de bcrypt). La respuesta es idéntica en los
+     * dos casos, así que ningún test de resultados ve esta defensa: estos miden el
+     * trabajo que se hace. Si alguien «optimiza» cortando antes de bcrypt, o baja el
+     * costo del relleno, el tiempo vuelve a delatar qué mails existen.
+     */
+    describe("mismo trabajo con un mail inexistente (enumeración por tiempo)", () => {
+      let compare;
+
+      beforeEach(() => {
+        // bcryptjs es el mismo módulo que importa el servicio: el espía ve sus llamadas.
+        compare = jest.spyOn(bcrypt, "compare");
+      });
+
+      afterEach(() => {
+        compare.mockRestore();
+      });
+
+      it("con un mail inexistente, compara igual con bcrypt", async () => {
+        repositorio.buscarPorEmail.mockResolvedValue(null);
+
+        await expect(servicio.login("nadie@velua.com.ar", "lo-que-sea")).rejects.toThrow(
+          "CREDENCIALES_INVALIDAS"
+        );
+        expect(compare).toHaveBeenCalledTimes(1);
+      });
+
+      it("el hash de relleno tiene el mismo costo que los hashes reales", async () => {
+        repositorio.buscarPorEmail.mockResolvedValue(null);
+
+        await expect(servicio.login("nadie@velua.com.ar", "lo-que-sea")).rejects.toThrow(
+          "CREDENCIALES_INVALIDAS"
+        );
+        const [, hashComparado] = compare.mock.calls[0];
+        expect(bcrypt.getRounds(hashComparado)).toBe(COSTO_BCRYPT);
+      });
+
+      it("un mail real con contraseña incorrecta hace el mismo trabajo: una comparación", async () => {
+        const usuario = usuarioCrudo();
+        repositorio.buscarPorEmail.mockResolvedValue(usuario);
+
+        await expect(servicio.login("duena@velua.com.ar", "clave-mal")).rejects.toThrow(
+          "CREDENCIALES_INVALIDAS"
+        );
+        expect(compare).toHaveBeenCalledTimes(1);
+        expect(compare).toHaveBeenCalledWith("clave-mal", usuario.passwordHash);
+      });
     });
 
     it("rechaza a un usuario inactivo aunque la contraseña sea correcta", async () => {
