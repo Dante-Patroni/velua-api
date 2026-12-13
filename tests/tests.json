@@ -5372,7 +5372,8 @@
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));",
                   "const r = pm.response.json();",
                   "pm.test('Trae la primera página de 20', () => pm.expect(r.meta).to.include({ pagina: 1, limite: 20 }));",
-                  "pm.test('La lista muestra lo mínimo: sin mail, teléfono ni dirección', () => r.datos.forEach((d) => pm.expect(Object.keys(d).sort()).to.eql([\"avisoVencido\", \"clienteNombre\", \"creadoEn\", \"estadoPago\", \"estadoPedido\", \"expiraEn\", \"id\", \"medioPago\", \"metodoEntrega\", \"numero\", \"revisionPagoDesde\", \"total\"])));",
+                  "pm.test('Cada fila dice por dónde entró (tienda o panel)', () => r.datos.forEach((d) => pm.expect(['tienda', 'panel']).to.include(d.canal)));",
+                  "pm.test('La lista muestra lo mínimo: sin mail, teléfono ni dirección', () => r.datos.forEach((d) => pm.expect(Object.keys(d).sort()).to.eql([\"avisoVencido\", \"canal\", \"clienteNombre\", \"creadoEn\", \"estadoPago\", \"estadoPedido\", \"expiraEn\", \"id\", \"medioPago\", \"metodoEntrega\", \"numero\", \"revisionPagoDesde\", \"total\"])));",
                   "const p = r.datos.find((d) => d.numero === pm.collectionVariables.get('ped_numero'));",
                   "pm.test('Incluye el pedido creado en el grupo Pedidos', () => pm.expect(p).to.be.an('object'));",
                   "if (p) pm.collectionVariables.set('ped_id', p.id);"
@@ -5518,6 +5519,7 @@
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));",
                   "const r = pm.response.json();",
                   "pm.test('Es el pedido creado', () => pm.expect(r.numero).to.eql(pm.collectionVariables.get('ped_numero')));",
+                  "pm.test('Entró por la tienda', () => pm.expect(r.canal).to.eql('tienda'));",
                   "pm.test('Trae el contacto', () => pm.expect(r.cliente).to.have.all.keys('nombre', 'email', 'telefono', 'documento'));",
                   "pm.test('Trae los totales con los descuentos', () => pm.expect(r.totales).to.have.all.keys('subtotal', 'descuentoCupon', 'ajusteMedioPago', 'costoEnvio', 'total'));",
                   "pm.test('Trae los ítems y el historial', () => { pm.expect(r.items.length).to.be.at.least(1); pm.expect(r.eventos[0].estadoNuevo).to.eql('pendiente'); });",
@@ -7754,6 +7756,7 @@
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));",
                   "const p = pm.response.json();",
                   "pm.test('Es la venta registrada', () => pm.expect(p.numero).to.eql(pm.collectionVariables.get('venta_numero')));",
+                  "pm.test('Entró por el panel (venta en persona)', () => pm.expect(p.canal).to.eql('panel'));",
                   "pm.test('No vence sola', () => pm.expect(p.expiraEn).to.eql(null));",
                   "pm.test('Sin email', () => pm.expect(p.cliente.email).to.eql(null));"
                 ]

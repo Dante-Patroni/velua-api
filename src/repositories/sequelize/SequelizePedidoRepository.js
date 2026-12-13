@@ -556,6 +556,7 @@ class SequelizePedidoRepository extends PedidoRepository {
       attributes: [
         "id",
         "numero",
+        "canal",
         "creadoEn",
         "clienteNombre",
         "total",

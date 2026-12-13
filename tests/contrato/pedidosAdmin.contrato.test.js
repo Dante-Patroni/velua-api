@@ -43,6 +43,7 @@ const comoJson = (valor) => JSON.parse(JSON.stringify(valor));
 const pedidoConEnvio = () => ({
   id: 12,
   numero: "VEL-4K7Q2X",
+  canal: "tienda",
   creadoEn: new Date("2026-10-20T15:00:00Z"),
   clienteNombre: "Lucía Fernández",
   clienteEmail: "lucia@example.com",

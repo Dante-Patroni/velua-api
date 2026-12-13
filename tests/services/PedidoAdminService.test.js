@@ -11,6 +11,7 @@ const servicio = (repositorio) => new PedidoAdminService(repositorio, () => AHOR
 const PEDIDO = {
   id: 7,
   numero: "VEL-ABC234",
+  canal: "tienda",
   creadoEn: CREADO,
   clienteNombre: "Ana Pérez",
   clienteEmail: "ana@example.com",
@@ -121,6 +122,7 @@ describe("PedidoAdminService.listar", () => {
       {
         id: 7,
         numero: "VEL-ABC234",
+        canal: "tienda",
         creadoEn: CREADO,
         clienteNombre: "Ana Pérez",
         total: "17300.00",
@@ -189,6 +191,16 @@ describe("PedidoAdminService: avisoVencido en la fila y en el detalle", () => {
     expect(fila.avisoVencido).toBe(false);
     expect(detalle.avisoVencido).toBe(false);
   });
+
+  it.each(["tienda", "panel"])(
+    "el canal (%s) llega en la fila y en el detalle: el panel decide con él qué botones mostrar",
+    async (canal) => {
+      const { fila, detalle } = await ver(avisadoVencido({ canal }));
+
+      expect(fila.canal).toBe(canal);
+      expect(detalle.canal).toBe(canal);
+    }
+  );
 
   it("una revisión de pago pendiente llega en la fila y en el detalle", async () => {
     const desde = new Date(AHORA.getTime() - HORA);
