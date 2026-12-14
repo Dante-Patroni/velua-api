@@ -10,6 +10,51 @@ permissions:
   contents: read
 
 jobs:
+  # Secretos en toda la historia (gitleaks). Falla si cualquier commit, de cualquier
+  # rama, tiene un secreto, aunque se haya borrado en un commit posterior.
+  # Nada del repo decide qué se ignora: se escanea el .git desde una carpeta vacía
+  # (así no se lee un .gitleaksignore del árbol), con una configuración escrita acá
+  # (así no se lee un .gitleaks.toml del árbol) y sin respetar comentarios
+  # «gitleaks:allow». Un PR que quiera silenciar algo tiene que cambiar este archivo.
+  secretos:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout con toda la historia
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Instalar gitleaks (versión y hash fijos)
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+          # Del gitleaks_8.30.1_checksums.txt oficial (14/12), cruzado con Chocolatey
+          # y con una descarga independiente del release.
+          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          set -euo pipefail
+          archivo="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archivo" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archivo}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archivo" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$archivo" -C "$RUNNER_TEMP/gitleaks" gitleaks
+
+      - name: Buscar secretos en toda la historia
+        run: |
+          set -euo pipefail
+          escaneo="$(mktemp -d)"
+          cd "$escaneo"
+          printf '[extend]\nuseDefault = true\n' > config.toml
+          "$RUNNER_TEMP/gitleaks/gitleaks" git "$GITHUB_WORKSPACE/.git" \
+            --log-opts="--all" \
+            --config config.toml \
+            --ignore-gitleaks-allow \
+            --redact \
+            -v
+
   build-and-test:
     runs-on: ubuntu-latest
 
