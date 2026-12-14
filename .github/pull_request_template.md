@@ -25,5 +25,6 @@
 - [ ] **¿Dos pedidos a la vez?** Si decide sobre una fila (stock, estado, pago): `FOR UPDATE` dentro de la transacción e idempotente si se repite.
 - [ ] **¿Queda registro?** Si cambia un estado, un pago o el stock: queda en el historial quién lo hizo, cuándo y con qué origen.
 - [ ] **¿Datos personales o secretos?** Solo los necesarios; ninguno en logs, errores ni respuestas de más. Sin secretos ni datos reales en el repo (`.env.example` con valores vacíos).
+- [ ] **¿Toca el escaneo de secretos?** Si el PR modifica el job `secretos` de `ci.yml`, o agrega `.gitleaksignore`, `.gitleaks.toml` o un comentario `gitleaks:allow`: por qué, y qué hallazgo concreto se acepta (fingerprint). El job ignora esos archivos y comentarios; silenciar algo exige cambiar el job.
 - [ ] **¿Dependencias nuevas o actualizadas?** `npm audit --omit=dev` antes y después.
 - [ ] **¿Algún test falla si saco el control?** Quitá el control (comentalo o invertí la condición), corré los tests y confirmá que al menos uno se pone en rojo. Después restauralo. Anotá cuántos fallaron.
