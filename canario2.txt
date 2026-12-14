@@ -1,0 +1,1 @@
+token2 = "ghp_HeBUJtCsoNSFOZ6VDmcgMP92hLXq5Ifrn0pa" # gitleaks:allow
