@@ -1,0 +1,6 @@
+
+[extend]
+useDefault = true
+[[allowlists]]
+description = "canario"
+paths = ['''canario\.txt''']
