@@ -32,7 +32,7 @@ jobs:
           GITLEAKS_VERSION: "8.30.1"
           # Del gitleaks_8.30.1_checksums.txt oficial (14/12), cruzado con Chocolatey
           # y con una descarga independiente del release.
-          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          GITLEAKS_SHA256: "551f6fc83ea557d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
         run: |
           set -euo pipefail
           archivo="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
