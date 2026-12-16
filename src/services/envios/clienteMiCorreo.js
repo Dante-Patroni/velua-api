@@ -12,13 +12,18 @@ const { LIMITES } = require("../../config/paquetes");
  *   no se puede abusar por un error nuestro.
  * - **URL base fija** (fila 13): sale de config/correo.js; ningún dato de una
  *   petición la cambia. Los parámetros de entrada se validan antes de llamar.
- * - **Token solo en memoria** (fila 12): no se devuelve, no se loguea, no se guarda.
+ * - **Token y credencial solo en memoria, en campos privados** (fila 12): no se
+ *   devuelven, no se loguean, no se guardan, y no salen si alguien imprime el cliente.
  * - **Toda respuesta se valida** (fila 5, M6): un 200 con `error` o `code`, un JSON
  *   roto, un precio 0, negativo o desmesurado, son errores. Lo que no cumple el
  *   esquema no llega al cotizador.
  * - **Nunca lanza y nunca reintenta** salvo una vez ante un 401 (token vencido):
  *   devuelve `{ ok: false, codigo }` y el cotizador decide (fila 22). En el checkout
  *   no se espera más de TIMEOUT_MS por llamada (fila 6).
+ * - **Corta el circuito** ante una credencial rechazada: 15 minutos sin volver a
+ *   autenticarse, con un solo aviso. Si no, la tienda pública sería una máquina de
+ *   logins fallidos contra la cuenta de la dueña.
+ * - **Lee con límite:** una respuesta de más de 2 MB no se carga en memoria.
  * - **No loguea:** el código de error nunca lleva el mensaje del Correo (puede repetir
  *   el customerId); quien llama decide qué registrar.
  */
@@ -41,6 +46,12 @@ const VIDA_MAXIMA_TOKEN_MS = 60 * 60 * 1000;
 
 /** Tope de un precio de envío: $100.000. Más que eso es un error del Correo, no una tarifa. */
 const PRECIO_MAXIMO_CENTAVOS = 10_000_000;
+
+/**
+ * Después de una credencial rechazada, cuánto se espera antes de volver a intentar:
+ * 15 minutos. Ver `#cortar`.
+ */
+const ESPERA_TRAS_RECHAZO_MS = 15 * 60 * 1000;
 
 /** Respuestas más grandes que esto no se procesan (la lista de sucursales de una provincia grande entra holgada). */
 const TAMANO_MAXIMO_RESPUESTA = 2 * 1024 * 1024;
@@ -244,21 +255,77 @@ class ClienteMiCorreo {
    *   un servidor falso: nunca se llama al Correo desde un test.
    * @param {() => number} [opciones.ahora] - Reloj, en milisegundos.
    * @param {number} [opciones.timeoutMs] - Tiempo máximo por llamada.
+   * @param {(aviso: {codigo: string, hastaMs: number}) => void} [opciones.alCortar] -
+   *   Se llama una sola vez cuando el circuito se corta por una credencial rechazada,
+   *   para que quien usa el cliente deje un aviso en el log. Nunca recibe la credencial.
    */
   constructor({
     config,
     fetch: fetchImpl = globalThis.fetch,
     ahora = Date.now,
     timeoutMs = TIMEOUT_MS,
+    alCortar = () => {},
   }) {
-    this.config = config;
+    // Del config se copia solo lo que no es secreto. La credencial queda en un campo
+    // privado, ya armada como encabezado: util.inspect y JSON.stringify no la muestran
+    // si alguien imprime el cliente (revisión del #133).
+    this.config = Object.freeze({
+      habilitado: config?.habilitado === true,
+      urlBase: config?.urlBase ?? null,
+      customerId: config?.customerId ?? null,
+      cpOrigen: config?.cpOrigen ?? null,
+    });
+    this.#basico = this.config.habilitado
+      ? `Basic ${Buffer.from(`${config.usuario}:${config.password}`).toString("base64")}`
+      : null;
     this.fetch = fetchImpl;
     this.ahora = ahora;
     this.timeoutMs = timeoutMs;
-    /** @type {{valor: string, venceMs: number}|null} Solo en memoria. */
-    this.token = null;
-    /** @type {Promise<Object>|null} Pedido de token en curso, compartido entre llamadas simultáneas. */
-    this.tokenEnCurso = null;
+    this.alCortar = alCortar;
+  }
+
+  /** Encabezado Basic con la credencial. Privado: no sale del cliente. */
+  #basico;
+
+  /** @type {{valor: string, venceMs: number}|null} Token vigente, solo en memoria y privado. */
+  #token = null;
+
+  /** @type {Promise<Object>|null} Pedido de token en curso, compartido entre llamadas simultáneas. */
+  #tokenEnCurso = null;
+
+  /** Hasta cuándo no se vuelve a pedir token después de una credencial rechazada (ms). */
+  #cortadoHastaMs = 0;
+
+  /**
+   * @description Lee el cuerpo sin pasar de TAMANO_MAXIMO_RESPUESTA bytes: si el
+   * Content-Length ya lo supera, no lee nada; si no viene, lee en partes y corta la
+   * lectura apenas se pasa (revisión del #133: el límite tiene que evitar la carga en
+   * memoria, no descartarla después).
+   * @param {Response} respuesta - Respuesta de fetch.
+   * @returns {Promise<string|null>} El texto, o null si se pasó del límite.
+   */
+  static async leerConLimite(respuesta) {
+    const declarado = Number(respuesta.headers?.get?.("content-length"));
+    if (Number.isFinite(declarado) && declarado > TAMANO_MAXIMO_RESPUESTA) {
+      await respuesta.body?.cancel().catch(() => {});
+      return null;
+    }
+    if (!respuesta.body) return "";
+
+    const lector = respuesta.body.getReader();
+    const partes = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > TAMANO_MAXIMO_RESPUESTA) {
+        await lector.cancel().catch(() => {});
+        return null;
+      }
+      partes.push(value);
+    }
+    return Buffer.concat(partes).toString("utf8");
   }
 
   /**
@@ -290,17 +357,21 @@ class ClienteMiCorreo {
       return error(timeout ? "TIMEOUT" : "RED");
     }
 
-    let texto;
-    try {
-      texto = await respuesta.text();
-    } catch {
-      return error("RED");
-    }
-    if (texto.length > TAMANO_MAXIMO_RESPUESTA) return error("RESPUESTA_INVALIDA");
-
     if (respuesta.status < 200 || respuesta.status >= 300) {
+      // El cuerpo de un error no se usa (puede repetir el customerId): no se lee.
+      await respuesta.body?.cancel().catch(() => {});
       return error(`HTTP_${respuesta.status}`);
     }
+
+    let texto;
+    try {
+      texto = await ClienteMiCorreo.leerConLimite(respuesta);
+    } catch (e) {
+      const timeout = e?.name === "TimeoutError" || e?.name === "AbortError";
+      return error(timeout ? "TIMEOUT" : "RED");
+    }
+    if (texto === null) return error("RESPUESTA_INVALIDA");
+
     try {
       return { ok: true, status: respuesta.status, cuerpo: JSON.parse(texto) };
     } catch {
@@ -309,17 +380,37 @@ class ClienteMiCorreo {
   }
 
   /**
+   * @description Corta el circuito: durante ESPERA_TRAS_RECHAZO_MS no se vuelve a
+   * pedir token, y se avisa una sola vez. Sin esto, cada cotización de la tienda (que es
+   * pública) sería un login fallido contra la cuenta de la dueña: cualquiera podría
+   * bloquearla usando la tienda (revisión del #133).
+   * @returns {{ok: false, codigo: string}} CREDENCIAL_RECHAZADA.
+   */
+  #cortar() {
+    const yaCortado = this.#cortadoHastaMs > this.ahora();
+    this.#cortadoHastaMs = this.ahora() + ESPERA_TRAS_RECHAZO_MS;
+    this.#token = null;
+    if (!yaCortado) {
+      try {
+        this.alCortar({ codigo: "CREDENCIAL_RECHAZADA", hastaMs: this.#cortadoHastaMs });
+      } catch {
+        // El aviso es informativo: si falla, el corte sigue igual.
+      }
+    }
+    return error("CREDENCIAL_RECHAZADA");
+  }
+
+  /**
    * @description Pide un token nuevo con Basic Auth.
    * @returns {Promise<{ok: true, valor: string}|{ok: false, codigo: string}>} El token, o el error.
    */
   async pedirToken() {
-    const basico = Buffer.from(`${this.config.usuario}:${this.config.password}`).toString("base64");
     const resultado = await this.llamar(RUTAS.token, {
       method: "POST",
-      headers: { Authorization: `Basic ${basico}` },
+      headers: { Authorization: this.#basico },
     });
     if (!resultado.ok) {
-      return error(resultado.codigo === "HTTP_401" ? "CREDENCIAL_RECHAZADA" : resultado.codigo);
+      return resultado.codigo === "HTTP_401" ? this.#cortar() : resultado;
     }
 
     const { cuerpo } = resultado;
@@ -333,30 +424,34 @@ class ClienteMiCorreo {
     const vence = leerVencimientoToken(cuerpo.expires);
     const venceMs = Math.min(vence ?? ahora, ahora + VIDA_MAXIMA_TOKEN_MS) - MARGEN_TOKEN_MS;
     // Sin vencimiento legible (o ya vencido), el token sirve para esta llamada y no se guarda.
-    this.token = venceMs > ahora ? { valor: cuerpo.token, venceMs } : null;
+    this.#token = venceMs > ahora ? { valor: cuerpo.token, venceMs } : null;
     return { ok: true, valor: cuerpo.token };
   }
 
   /**
    * @description Devuelve un token vigente: el guardado, o uno nuevo. Dos llamadas
-   * simultáneas sin token comparten el mismo pedido (no gastan dos).
+   * simultáneas sin token comparten el mismo pedido (no gastan dos). Con el circuito
+   * cortado, no llama al Correo.
    * @returns {Promise<{ok: true, valor: string}|{ok: false, codigo: string}>} El token, o el error.
    */
   tokenVigente() {
-    if (this.token && this.token.venceMs > this.ahora()) {
-      return Promise.resolve({ ok: true, valor: this.token.valor });
+    if (this.#cortadoHastaMs > this.ahora()) {
+      return Promise.resolve(error("CREDENCIAL_RECHAZADA"));
     }
-    if (!this.tokenEnCurso) {
-      this.tokenEnCurso = this.pedirToken().finally(() => {
-        this.tokenEnCurso = null;
+    if (this.#token && this.#token.venceMs > this.ahora()) {
+      return Promise.resolve({ ok: true, valor: this.#token.valor });
+    }
+    if (!this.#tokenEnCurso) {
+      this.#tokenEnCurso = this.pedirToken().finally(() => {
+        this.#tokenEnCurso = null;
       });
     }
-    return this.tokenEnCurso;
+    return this.#tokenEnCurso;
   }
 
   /**
    * @description Llama a una ruta con el token. Ante un 401, descarta el token, pide
-   * otro y reintenta una sola vez.
+   * otro y reintenta una sola vez; un segundo 401 corta el circuito.
    * @param {string} ruta - Una de RUTAS.
    * @param {Object} opciones - Método, cuerpo y query.
    * @returns {Promise<Object>} Resultado de `llamar`.
@@ -370,9 +465,9 @@ class ClienteMiCorreo {
         headers: { Authorization: `Bearer ${token.valor}`, ...opciones.headers },
       });
       if (resultado.ok || resultado.codigo !== "HTTP_401") return resultado;
-      this.token = null;
+      this.#token = null;
     }
-    return error("CREDENCIAL_RECHAZADA");
+    return this.#cortar();
   }
 
   /**
@@ -457,6 +552,8 @@ class ClienteMiCorreo {
 
 module.exports = {
   ClienteMiCorreo,
+  ESPERA_TRAS_RECHAZO_MS,
+  TAMANO_MAXIMO_RESPUESTA,
   elegirTarifa,
   RUTAS,
   PROVINCIAS,

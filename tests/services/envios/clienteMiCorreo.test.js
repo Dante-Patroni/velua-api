@@ -1,5 +1,9 @@
+const util = require("util");
+
 const {
   ClienteMiCorreo,
+  ESPERA_TRAS_RECHAZO_MS,
+  TAMANO_MAXIMO_RESPUESTA,
   elegirTarifa,
   RUTAS,
   PROVINCIAS,
@@ -675,4 +679,214 @@ describe("lista cerrada de rutas (fila 13, M4)", () => {
       expect(fetch).not.toHaveBeenCalled();
     }
   );
+});
+
+describe("revisión del #133: no bloquear la cuenta de la dueña", () => {
+  const rechazo = { status: 401, cuerpo: { code: "401", message: "Unauthorized" } };
+
+  it("con /token en 401, 5 cotizaciones hacen 1 sola llamada a /token y avisan una vez", async () => {
+    const alCortar = jest.fn();
+    const { cliente, deRuta } = armar(
+      { "/token": [rechazo], "/rates": [{ cuerpo: TARIFAS_MANUAL }] },
+      { alCortar }
+    );
+
+    for (let i = 0; i < 5; i += 1) {
+      expect(await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE })).toEqual({
+        ok: false,
+        codigo: "CREDENCIAL_RECHAZADA",
+      });
+    }
+
+    expect(deRuta("/token")).toHaveLength(1);
+    expect(alCortar).toHaveBeenCalledTimes(1);
+    expect(alCortar).toHaveBeenCalledWith({
+      codigo: "CREDENCIAL_RECHAZADA",
+      hastaMs: T0 + ESPERA_TRAS_RECHAZO_MS,
+    });
+  });
+
+  it("las sucursales también respetan el corte", async () => {
+    const { cliente, deRuta } = armar({ "/token": [rechazo], "/agencies": [{ cuerpo: [] }] });
+
+    await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE }).catch(() => {});
+    expect(await cliente.sucursales({ provincia: "X" })).toEqual({
+      ok: false,
+      codigo: "CREDENCIAL_RECHAZADA",
+    });
+    expect(deRuta("/token")).toHaveLength(1);
+    expect(deRuta("/agencies")).toHaveLength(0);
+  });
+
+  it("5 cotizaciones simultáneas con la credencial rechazada: 1 sola llamada a /token", async () => {
+    const { cliente, deRuta } = armar({ "/token": [rechazo] });
+
+    await Promise.all(
+      Array.from({ length: 5 }, () => cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE }))
+    );
+
+    expect(deRuta("/token")).toHaveLength(1);
+  });
+
+  it("pasados los 15 minutos vuelve a intentar, y si ahora anda, cotiza", async () => {
+    const { cliente, deRuta, avanzar } = armar({
+      "/token": [rechazo, tokenOk()],
+      "/rates": [{ cuerpo: TARIFAS_MANUAL }],
+    });
+
+    await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE });
+    avanzar(ESPERA_TRAS_RECHAZO_MS - 1);
+    await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE });
+    expect(deRuta("/token")).toHaveLength(1);
+
+    avanzar(1);
+    expect((await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE })).ok).toBe(true);
+    expect(deRuta("/token")).toHaveLength(2);
+  });
+
+  it("dos 401 seguidos en /rates también cortan: la cotización siguiente no llama a nadie", async () => {
+    const alCortar = jest.fn();
+    const { cliente, llamadas } = armar(
+      { "/token": [tokenOk()], "/rates": [rechazo] },
+      { alCortar }
+    );
+
+    await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE });
+    const antes = llamadas.length;
+    expect(await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE })).toEqual({
+      ok: false,
+      codigo: "CREDENCIAL_RECHAZADA",
+    });
+
+    expect(llamadas).toHaveLength(antes);
+    expect(alCortar).toHaveBeenCalledTimes(1);
+  });
+
+  it("dos cotizaciones simultáneas que terminan en 401: un solo aviso", async () => {
+    const alCortar = jest.fn();
+    const { cliente } = armar({ "/token": [tokenOk()], "/rates": [rechazo] }, { alCortar });
+
+    await Promise.all([
+      cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE }),
+      cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE }),
+    ]);
+
+    expect(alCortar).toHaveBeenCalledTimes(1);
+  });
+
+  it("si el aviso falla, el corte sigue", async () => {
+    const alCortar = () => {
+      throw new Error("el log se cayó");
+    };
+    const { cliente, deRuta } = armar({ "/token": [rechazo] }, { alCortar });
+
+    await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE });
+    await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE });
+
+    expect(deRuta("/token")).toHaveLength(1);
+  });
+});
+
+describe("revisión del #133: leer el cuerpo con límite", () => {
+  const PARTE = 64 * 1024;
+
+  /**
+   * @description Un cuerpo en partes que cuenta cuántas se leyeron.
+   * @param {number} bytes - Tamaño total.
+   * @returns {{stream: ReadableStream, leidas: () => number, cancelado: () => boolean}}
+   */
+  const cuerpoContado = (bytes) => {
+    let leidas = 0;
+    let cancelado = false;
+    const total = Math.ceil(bytes / PARTE);
+    const stream = new ReadableStream(
+      {
+        pull(controlador) {
+          if (leidas >= total) {
+            controlador.close();
+            return;
+          }
+          leidas += 1;
+          controlador.enqueue(new Uint8Array(PARTE).fill(0x20));
+        },
+        cancel() {
+          cancelado = true;
+        },
+      },
+      { highWaterMark: 0 }
+    ); // Sin lectura anticipada: cada parte se lee cuando se pide.
+    return { stream, leidas: () => leidas, cancelado: () => cancelado, total };
+  };
+
+  const clienteCon = (respuesta) =>
+    new ClienteMiCorreo({
+      config: CONFIG,
+      ahora: () => T0,
+      fetch: async (url) =>
+        new URL(url).pathname.endsWith("/token")
+          ? new Response(JSON.stringify(tokenOk().cuerpo))
+          : respuesta,
+    });
+
+  it("3 MB sin Content-Length: RESPUESTA_INVALIDA y la lectura se corta al pasar los 2 MB", async () => {
+    const cuerpo = cuerpoContado(3 * 1024 * 1024);
+    const cliente = clienteCon(new Response(cuerpo.stream));
+
+    expect(await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE })).toEqual({
+      ok: false,
+      codigo: "RESPUESTA_INVALIDA",
+    });
+    expect(cuerpo.cancelado()).toBe(true);
+    expect(cuerpo.leidas()).toBeLessThanOrEqual(TAMANO_MAXIMO_RESPUESTA / PARTE + 2);
+    expect(cuerpo.leidas()).toBeLessThan(cuerpo.total);
+  });
+
+  it("con un Content-Length de más de 2 MB, error sin leer nada", async () => {
+    const cuerpo = cuerpoContado(3 * 1024 * 1024);
+    const cliente = clienteCon(
+      new Response(cuerpo.stream, { headers: { "Content-Length": String(3 * 1024 * 1024) } })
+    );
+
+    expect(await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE })).toEqual({
+      ok: false,
+      codigo: "RESPUESTA_INVALIDA",
+    });
+    expect(cuerpo.leidas()).toBe(0);
+  });
+
+  it("el cuerpo de un error HTTP no se lee", async () => {
+    const cuerpo = cuerpoContado(1024 * 1024);
+    const cliente = clienteCon(new Response(cuerpo.stream, { status: 500 }));
+
+    expect(await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE })).toEqual({
+      ok: false,
+      codigo: "HTTP_500",
+    });
+    expect(cuerpo.leidas()).toBe(0);
+  });
+
+  it("justo en el límite, se lee", async () => {
+    const relleno = " ".repeat(TAMANO_MAXIMO_RESPUESTA - JSON.stringify(TARIFAS_MANUAL).length);
+    const cliente = clienteCon(new Response(JSON.stringify(TARIFAS_MANUAL) + relleno));
+
+    expect((await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE })).ok).toBe(true);
+  });
+});
+
+describe("revisión del #133: imprimir el cliente no muestra secretos", () => {
+  it("ni util.inspect ni JSON.stringify muestran la credencial ni el token", async () => {
+    const { cliente } = armar({ "/token": [tokenOk()], "/rates": [{ cuerpo: TARIFAS_MANUAL }] });
+    await cliente.cotizar({ cpDestino: "1704", paquete: PAQUETE });
+    const basico = Buffer.from("usuario-inventado:clave-inventada").toString("base64");
+
+    for (const impreso of [
+      util.inspect(cliente, { depth: 10, showHidden: true }),
+      JSON.stringify(cliente),
+    ]) {
+      expect(impreso).not.toContain("clave-inventada");
+      expect(impreso).not.toContain("usuario-inventado");
+      expect(impreso).not.toContain(basico);
+      expect(impreso).not.toContain(TOKEN);
+    }
+  });
 });
