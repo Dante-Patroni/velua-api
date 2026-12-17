@@ -337,6 +337,27 @@ class SequelizeProductoRepository extends ProductoRepository {
   }
 
   /**
+   * @description Indica si alguna variante del producto está en la lista de un set
+   * (H8). Borrarlo dejaría al set ofreciendo algo que no existe; la base lo impide
+   * con RESTRICT, y esto deja preguntarlo antes de tocar nada.
+   * @param {number} productoId - Id del producto.
+   * @returns {Promise<boolean>} true si está en la lista de algún set.
+   */
+  async estaEnUnSet(productoId) {
+    const [fila] = await this.models.sequelize.query(
+      `SELECT COUNT(*) AS cantidad
+         FROM combo_opciones co
+         JOIN variantes v ON v.id = co.componente_variante_id
+        WHERE v.producto_id = :productoId`,
+      {
+        replacements: { productoId },
+        type: this.models.sequelize.QueryTypes.SELECT,
+      }
+    );
+    return Number(fila.cantidad) > 0;
+  }
+
+  /**
    * @description Borra un producto. Las variantes y las imágenes se van con él
    * por la clave foránea en cascada; los archivos remotos los borra el service
    * antes de llamar acá.

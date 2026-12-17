@@ -588,6 +588,10 @@ router.patch(
  *       caso esta despublicar, que lo saca de la tienda y conserva el historial.
  *
  *
+ *       Tampoco se borra si alguna variante esta en la lista de un set: responde
+ *       409 con PRODUCTO_EN_SET. Primero hay que sacarla de la lista del set.
+ *
+ *
  *       Requiere el permiso CATALOGO_BORRAR, que solo tiene el rol admin: el
  *       operador puede despublicar, que cubre casi todos los casos.
  *     security:
@@ -604,7 +608,7 @@ router.patch(
  *       404:
  *         $ref: '#/components/responses/NoEncontrado'
  *       409:
- *         description: El producto tiene ventas registradas
+ *         description: El producto tiene ventas registradas (PRODUCTO_CON_VENTAS) o esta en la lista de un set (PRODUCTO_EN_SET)
  *         content:
  *           application/json:
  *             schema:

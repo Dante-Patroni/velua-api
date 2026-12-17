@@ -356,6 +356,7 @@ describe("crearPedido, con la transacción real", () => {
             precioAnterior: null,
             stock: 10,
             activa: true,
+            esSet: false,
             productoId: 1,
             producto: {
               id: 1,

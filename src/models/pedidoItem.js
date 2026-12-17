@@ -19,6 +19,10 @@ module.exports = (sequelize) => {
      */
     static associate(models) {
       PedidoItem.belongsTo(models.Pedido, { as: "pedido", foreignKey: "pedidoId" });
+      PedidoItem.hasMany(models.PedidoItemComponente, {
+        as: "componentes",
+        foreignKey: "pedidoItemId",
+      });
     }
   }
 
@@ -34,6 +38,9 @@ module.exports = (sequelize) => {
       precioUnitario: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
       cantidad: { type: DataTypes.SMALLINT.UNSIGNED, allowNull: false },
       subtotal: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+      // Congelado en el checkout (H8, K1): la reposición al cancelar decide con este
+      // dato, no con la configuración actual del set. Se llena desde H8-2.
+      esCombo: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     },
     {
       sequelize,

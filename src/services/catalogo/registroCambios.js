@@ -100,4 +100,66 @@ const filasDeProducto = ({ productoId, activoAntes, activo, usuarioId }) => {
   ];
 };
 
-module.exports = { filasDeVariante, filasDeProducto, CAMPOS_VARIANTE };
+/**
+ * @description Todas las opciones de un set, sin importar la parte.
+ * @param {Array<{opciones: number[]}>} partes - Partes del set.
+ * @returns {Set<number>} Ids de las opciones.
+ */
+const opcionesDeSet = (partes) => new Set(partes.flatMap((p) => p.opciones));
+
+/**
+ * @description Total de unidades que entran en un set (la suma de lo que se elige
+ * en cada parte).
+ * @param {Array<{cantidad: number}>} partes - Partes del set.
+ * @returns {number} Unidades.
+ */
+const unidadesDeSet = (partes) => partes.reduce((total, p) => total + p.cantidad, 0);
+
+/**
+ * @description Filas del registro para un cambio de configuración de un set (H8,
+ * C11). Lo que importa para el precio: qué productos se pueden elegir y cuántas
+ * unidades entran por el mismo importe. Una fila por opción que entra (antes null)
+ * o sale (después null), comparando todas las partes juntas; y una fila si cambió
+ * el total de unidades. El nombre de una parte no se registra: no cambia el precio.
+ * @param {Object} params - Datos del cambio.
+ * @param {number} params.productoId - Id del producto del set.
+ * @param {number} params.varianteId - Id de la variante del set.
+ * @param {Array<{cantidad: number, opciones: number[]}>} params.antes - Partes guardadas.
+ * @param {Array<{cantidad: number, opciones: number[]}>} params.despues - Partes nuevas.
+ * @param {number} params.usuarioId - Usuario de la sesión.
+ * @returns {Array<Object>} Filas para `cambios_catalogo`.
+ */
+const filasDeSet = ({ productoId, varianteId, antes, despues, usuarioId }) => {
+  const base = { productoId, varianteId, usuarioId };
+  /**
+   * @description Una fila del registro de este set.
+   * @param {string} campo - combo_opcion o combo_unidades.
+   * @param {string|null} valorAnterior - Antes.
+   * @param {string|null} valorNuevo - Después.
+   * @returns {Object} La fila.
+   */
+  const fila = (campo, valorAnterior, valorNuevo) => ({
+    ...base,
+    campo,
+    valorAnterior,
+    valorNuevo,
+  });
+
+  const opcionesAntes = opcionesDeSet(antes);
+  const opcionesDespues = opcionesDeSet(despues);
+  const filas = [];
+  for (const id of [...new Set([...opcionesAntes, ...opcionesDespues])].sort((a, b) => a - b)) {
+    const estaba = opcionesAntes.has(id);
+    const esta = opcionesDespues.has(id);
+    if (estaba && !esta) filas.push(fila("combo_opcion", String(id), null));
+    if (!estaba && esta) filas.push(fila("combo_opcion", null, String(id)));
+  }
+  const unidadesAntes = unidadesDeSet(antes);
+  const unidadesDespues = unidadesDeSet(despues);
+  if (unidadesAntes !== unidadesDespues) {
+    filas.push(fila("combo_unidades", String(unidadesAntes), String(unidadesDespues)));
+  }
+  return filas;
+};
+
+module.exports = { filasDeVariante, filasDeProducto, filasDeSet, CAMPOS_VARIANTE };

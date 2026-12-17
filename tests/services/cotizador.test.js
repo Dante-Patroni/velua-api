@@ -11,6 +11,7 @@ const variante = (cambios = {}) => ({
   precioAnterior: null,
   stock: 20,
   activa: true,
+  esSet: false,
   productoId: 1,
   producto: {
     id: 1,
@@ -1110,4 +1111,68 @@ describe("la regla de categoría visible está en un solo lugar", () => {
     expect(catalogo).not.toMatch(/activa: true, \[Op\.and\]/);
     expect(catalogo).not.toMatch(/padreActivo/);
   });
+});
+
+/**
+ * H8-1: un set no se vende hasta que lleguen las elecciones (H8-2). Sin esto, un set
+ * configurado en el panel saldría como un producto común, sin elegir nada.
+ */
+describe("esSet: un set no se vende sin elecciones (H8-1)", () => {
+  const otra = variante({ id: 2 });
+  const carrito = [
+    { varianteId: 1, cantidad: 1 },
+    { varianteId: 2, cantidad: 1 },
+  ];
+  const cotizarCon = (valor, opciones = {}) =>
+    new Cotizador(repositorioCon([variante({ esSet: valor }), otra])).cotizar({
+      items: carrito,
+      ...opciones,
+    });
+
+  it("false: se vende", async () => {
+    const r = await cotizarCon(false);
+
+    expect(r.items.map((i) => i.varianteId)).toEqual([1, 2]);
+  });
+
+  it("true: sale del carrito con SET_SIN_ELECCION, con detalle interno", async () => {
+    const r = await cotizarCon(true, { detalleInterno: true });
+
+    expect(r.items.map((i) => i.varianteId)).toEqual([2]);
+    expect(r.avisos).toEqual([
+      { varianteId: 1, motivo: AVISOS.SET_SIN_ELECCION, producto: "Éclat Noir" },
+    ]);
+  });
+
+  it("true sin detalle interno: el aviso genérico, sin nombre", async () => {
+    const r = await cotizarCon(true);
+
+    expect(r.avisos).toEqual([{ varianteId: 1, motivo: AVISOS.VARIANTE_INACTIVA }]);
+  });
+
+  it.each([
+    ["0 (lo que devuelve MySQL)", 0],
+    ["1", 1],
+    ['"false"', "false"],
+    ["null", null],
+    ["undefined (el repositorio no lo trajo)", undefined],
+  ])("%s no es un booleano: DATOS_DE_VENTA_INCOMPLETOS, no se vende", async (_caso, valor) => {
+    await expect(cotizarCon(valor)).rejects.toThrow("DATOS_DE_VENTA_INCOMPLETOS");
+  });
+});
+
+describe("los repositorios traen esSet con la regla única (H8-1)", () => {
+  const fs = require("fs");
+  const path = require("path");
+  const leer = (archivo) =>
+    fs.readFileSync(path.join(__dirname, "../../src/repositories/sequelize", archivo), "utf8");
+
+  it.each(["SequelizeCotizacionRepository.js", "SequelizePedidoRepository.js"])(
+    "%s usa sqlEsSet y convierte con === 1",
+    (archivo) => {
+      const fuente = leer(archivo);
+      expect(fuente).toMatch(/sqlEsSet\("(Variante|v)"\)/);
+      expect(fuente).toMatch(/esSet === 1/);
+    }
+  );
 });

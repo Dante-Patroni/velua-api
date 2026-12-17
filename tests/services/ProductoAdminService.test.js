@@ -417,6 +417,7 @@ describe("ProductoAdminService", () => {
     beforeEach(() => {
       imagenes = { borrarArchivoRemoto: jest.fn().mockResolvedValue(true) };
       repositorio.tieneVentas = jest.fn().mockResolvedValue(false);
+      repositorio.estaEnUnSet = jest.fn().mockResolvedValue(false);
       repositorio.borrar = jest.fn().mockResolvedValue(undefined);
       servicio = new ProductoAdminService(repositorio, imagenes);
     });
@@ -433,6 +434,14 @@ describe("ProductoAdminService", () => {
       repositorio.tieneVentas.mockResolvedValue(true);
 
       await expect(servicio.borrar(1)).rejects.toThrow("PRODUCTO_CON_VENTAS");
+      expect(repositorio.borrar).not.toHaveBeenCalled();
+      expect(imagenes.borrarArchivoRemoto).not.toHaveBeenCalled();
+    });
+
+    it("rechaza borrar un producto que está en la lista de un set (H8), sin tocar las imágenes", async () => {
+      repositorio.estaEnUnSet.mockResolvedValue(true);
+
+      await expect(servicio.borrar(1)).rejects.toThrow("PRODUCTO_EN_SET");
       expect(repositorio.borrar).not.toHaveBeenCalled();
       expect(imagenes.borrarArchivoRemoto).not.toHaveBeenCalled();
     });

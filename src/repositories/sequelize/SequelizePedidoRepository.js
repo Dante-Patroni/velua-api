@@ -2,7 +2,7 @@ const { Op } = require("sequelize");
 
 const { PedidoRepository, PedidoTransaccion } = require("../PedidoRepository");
 const { ESTADOS_PAGO_VENCIBLES } = require("../../services/transicionesPedido");
-const { sqlCategoriaVisibleDeProducto } = require("./condiciones");
+const { sqlCategoriaVisibleDeProducto, sqlEsSet } = require("./condiciones");
 
 /**
  * @description Condición de "aviso vencido" para el filtro del panel. Es la misma
@@ -66,6 +66,12 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
    * apaga el producto o la categoría mientras alguien paga, ese pedido puede salir.
    * Es la misma ventana que ya existía con el producto.
    *
+   * `esSet` (H8) también se lee aparte y sin bloqueo, con la regla única
+   * `sqlEsSet`: meterlo en la lectura con FOR UPDATE bloquearía también las filas de
+   * las partes del set, y podría trabarse con la configuración de un set. **Misma
+   * ventana declarada:** si la dueña convierte una variante en set mientras alguien
+   * la paga, ese pedido puede salir como un producto común.
+   *
    * @param {number[]} ids - Ids de las variantes.
    * @returns {Promise<Array<Object>>} Variantes bloqueadas, con su producto.
    */
@@ -101,9 +107,18 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
     );
     const productoPorId = new Map(productos.map((p) => [p.id, p]));
 
+    const sets = await sequelize.query(
+      `SELECT v.id, ${sqlEsSet("v")} AS esSet FROM variantes v WHERE v.id IN (:ids)`,
+      { ...SELECT, replacements: { ids: variantes.map((v) => v.id) } }
+    );
+    // Solo 1 es set; una variante que no vino en esta lectura no tiene valor, y el
+    // cotizador corta con DATOS_DE_VENTA_INCOMPLETOS en vez de suponer.
+    const esSetPorId = new Map(sets.map((s) => [s.id, s.esSet === 1]));
+
     return variantes.map((v) => ({
       ...v,
       activa: Boolean(v.activa),
+      esSet: esSetPorId.get(v.id),
       producto: productoPorId.has(v.productoId)
         ? {
             ...productoPorId.get(v.productoId),

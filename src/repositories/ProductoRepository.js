@@ -118,6 +118,15 @@ class ProductoRepository {
   }
 
   /**
+   * @description Indica si alguna variante del producto está en la lista de un set (H8).
+   * @param {number} _productoId - Id del producto.
+   * @returns {Promise<boolean>} true si está en la lista de algún set.
+   */
+  async estaEnUnSet(_productoId) {
+    throw new Error("Metodo estaEnUnSet no implementado");
+  }
+
+  /**
    * @description Borra un producto con sus variantes e imágenes.
    * @param {number} _productoId - Id del producto.
    * @returns {Promise<void>}

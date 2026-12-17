@@ -27,6 +27,7 @@ const AVISOS = Object.freeze({
   VARIANTE_INACTIVA: "VARIANTE_INACTIVA",
   PRODUCTO_INACTIVO: "PRODUCTO_INACTIVO",
   CATEGORIA_INACTIVA: "CATEGORIA_INACTIVA",
+  SET_SIN_ELECCION: "SET_SIN_ELECCION",
   PROXIMAMENTE: "PROXIMAMENTE",
   SIN_STOCK: "SIN_STOCK",
   AJUSTADO_POR_STOCK: "AJUSTADO_POR_STOCK",
@@ -338,6 +339,18 @@ class Cotizador {
       }
       if (categoriaVisible !== true) {
         avisos.push(noDisponible(varianteId, AVISOS.CATEGORIA_INACTIVA, nombre));
+        continue;
+      }
+      // Un set (H8) se vende solo con lo que eligió la clienta. Las elecciones
+      // llegan en H8-2: hasta entonces, un set no se vende. Sin esto, un set
+      // configurado en el panel saldría como un producto común, sin elegir nada y
+      // descontando el stock del set. Mismo criterio estricto que la categoría.
+      const esSet = variante.esSet;
+      if (typeof esSet !== "boolean") {
+        throw new Error("DATOS_DE_VENTA_INCOMPLETOS");
+      }
+      if (esSet) {
+        avisos.push(noDisponible(varianteId, AVISOS.SET_SIN_ELECCION, nombre));
         continue;
       }
       // Falla segura: undefined no es "sin fecha" (eso es null), es un dato que
