@@ -47,6 +47,7 @@ app.use("/api/v1", require("./routes/arrepentimientoRoutes"));
 app.use("/api/v1", require("./routes/adminArrepentimientosRoutes"));
 app.use("/api/v1", require("./routes/adminPedidosRoutes"));
 app.use("/api/v1", require("./routes/adminVentasRoutes"));
+app.use("/api/v1", require("./routes/adminEnviosRoutes"));
 
 /**
  * @openapi

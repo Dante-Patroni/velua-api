@@ -48,9 +48,10 @@ const PERMISO_POR_RUTA = {
   "POST /admin/pedidos/:id/revision-pago/resolucion": "PAGOS_CONFIRMAR",
   "POST /admin/ventas": "VENTAS_REGISTRAR",
   "POST /admin/ventas/cotizacion": "VENTAS_REGISTRAR",
+  "POST /admin/envios/cotizacion": "VENTAS_REGISTRAR",
 };
 
-const RUTAS_ESPERADAS = 34;
+const RUTAS_ESPERADAS = 35;
 
 /** Piden sesión, pero ningún permiso: cada usuario sobre su propia cuenta. */
 const SOLO_SESION = ["GET /auth/yo", "PUT /auth/contrasena"];

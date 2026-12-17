@@ -138,6 +138,7 @@ module.exports = {
     { name: "Pedidos", description: "Creacion de pedidos y consulta publica de su estado" },
     { name: "Admin - Pedidos", description: "Consulta y gestión de pedidos desde el panel" },
     { name: "Admin - Ventas", description: "Ventas en persona registradas desde el panel" },
+    { name: "Admin - Envios", description: "Cotización de envíos con el Correo desde el panel" },
   ],
   components: {
     parameters: {

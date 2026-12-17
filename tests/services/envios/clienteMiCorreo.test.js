@@ -890,3 +890,12 @@ describe("revisión del #133: imprimir el cliente no muestra secretos", () => {
     }
   });
 });
+
+describe("revisión del #133: el corte no tiene una segunda puerta", () => {
+  it("pedir un token sin pasar por el corte no es posible desde afuera", () => {
+    const cliente = new ClienteMiCorreo({ config: CONFIG, fetch: jest.fn() });
+
+    expect(cliente.pedirToken).toBeUndefined();
+    expect(Object.getOwnPropertyNames(ClienteMiCorreo.prototype)).not.toContain("pedirToken");
+  });
+});
