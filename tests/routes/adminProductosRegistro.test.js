@@ -7,7 +7,9 @@
 jest.mock("../../src/models", () => ({}));
 jest.mock("../../src/middlewares/proteger", () => ({
   proteger: () => (req, _res, next) => {
-    req.usuario = { id: 42, rol: "admin" };
+    // Con CATALOGO_EDITAR, como el admin real: si no, la excepción del operador (PR B)
+    // cortaría antes de validar.
+    req.usuario = { id: 42, rol: "admin", permisos: ["CATALOGO_EDITAR"] };
     next();
   },
 }));
