@@ -6,6 +6,9 @@ const {
   padreActivo,
   categoriaVisible,
   sqlCategoriaVisibleDeProducto,
+  sqlEsSet,
+  ALIAS_VARIANTE,
+  booleanoDeMysql,
   escaparLike,
   contiene,
 } = require("../../src/repositories/sequelize/condiciones");
@@ -129,5 +132,68 @@ describe("búsquedas con LIKE en los repositorios", () => {
       const codigo = fs.readFileSync(path.join(carpeta, nombre), "utf8");
       expect(codigo).toMatch(/\[Op\.like\]: contiene\(filtros\.q\)/);
     }
+  });
+});
+
+describe("sqlEsSet: la regla única de «es un set» (H8)", () => {
+  it.each(ALIAS_VARIANTE)("con %s: existe al menos una parte de esa variante", (alias) => {
+    expect(sqlEsSet(alias)).toBe(
+      `EXISTS (SELECT 1 FROM combo_partes \`cpe\` WHERE \`cpe\`.\`combo_variante_id\` = \`${alias}\`.\`id\`)`
+    );
+  });
+
+  it.each([
+    ...INVALIDOS.filter(([, alias]) => alias !== "Variante"),
+    ["un alias de producto", "pr"],
+    ["minúsculas distintas", "variante"],
+  ])("con %s lanza ALIAS_NO_PERMITIDO", (_caso, alias) => {
+    expect(() => sqlEsSet(alias)).toThrow("ALIAS_NO_PERMITIDO");
+  });
+
+  it("la lista no se puede modificar", () => {
+    expect(Object.isFrozen(ALIAS_VARIANTE)).toBe(true);
+  });
+
+  it("ningún otro archivo de src deduce si algo es un set leyendo combo_partes", () => {
+    const fs = require("fs");
+    const path = require("path");
+    const raiz = path.join(__dirname, "../../src");
+    const archivos = (carpeta) =>
+      fs.readdirSync(carpeta, { withFileTypes: true }).flatMap((e) => {
+        const ruta = path.join(carpeta, e.name);
+        if (e.isDirectory()) return archivos(ruta);
+        return e.name.endsWith(".js") ? [path.relative(raiz, ruta)] : [];
+      });
+    // La migración crea la tabla, el modelo la describe y el repositorio de la
+    // configuración la lee y la escribe. Nadie más la mira: para saber si algo es un
+    // set se usa sqlEsSet.
+    const conLaTabla = archivos(raiz).filter((f) =>
+      fs.readFileSync(path.join(raiz, f), "utf8").includes("combo_partes")
+    );
+
+    expect(conLaTabla.sort()).toEqual(
+      [
+        path.join("migrations", "20261217000001-combos.js"),
+        path.join("models", "comboParte.js"),
+        path.join("repositories", "sequelize", "SequelizeComboRepository.js"),
+        path.join("repositories", "sequelize", "condiciones.js"),
+      ].sort()
+    );
+  });
+});
+
+describe("booleanoDeMysql: falla cerrado ante lo inesperado (revisión del #136)", () => {
+  it.each([
+    [1, true],
+    [0, false],
+    ["1", undefined],
+    ["0", undefined],
+    [null, undefined],
+    [undefined, undefined],
+    [true, undefined],
+    [false, undefined],
+    [2, undefined],
+  ])("%j → %j", (valor, esperado) => {
+    expect(booleanoDeMysql(valor)).toBe(esperado);
   });
 });

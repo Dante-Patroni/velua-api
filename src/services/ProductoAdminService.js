@@ -388,6 +388,12 @@ class ProductoAdminService {
     if (await this.productoRepository.tieneVentas(id)) {
       throw new Error("PRODUCTO_CON_VENTAS");
     }
+    // H8: un producto que está en la lista de un set no se borra (la base lo impide
+    // con RESTRICT). Se pregunta antes de tocar las imágenes: si no, los archivos
+    // remotos se borrarían y el producto quedaría igual.
+    if (await this.productoRepository.estaEnUnSet(id)) {
+      throw new Error("PRODUCTO_EN_SET");
+    }
 
     for (const imagen of producto.imagenes ?? []) {
       if (imagen.publicId) {

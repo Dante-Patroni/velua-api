@@ -16,6 +16,7 @@ const variante = (cambios = {}) => ({
   precioAnterior: null,
   stock: 10,
   activa: true,
+  esSet: false,
   productoId: 1,
   producto: {
     id: 1,

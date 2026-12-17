@@ -50,9 +50,11 @@ const PERMISO_POR_RUTA = {
   "POST /admin/ventas": "VENTAS_REGISTRAR",
   "POST /admin/ventas/cotizacion": "VENTAS_REGISTRAR",
   "POST /admin/envios/cotizacion": "VENTAS_REGISTRAR",
+  "GET /admin/productos/:id/variantes/:varianteId/combo": "CATALOGO_VER",
+  "PUT /admin/productos/:id/variantes/:varianteId/combo": "CATALOGO_EDITAR",
 };
 
-const RUTAS_ESPERADAS = 35;
+const RUTAS_ESPERADAS = 37;
 
 /** Piden sesión, pero ningún permiso: cada usuario sobre su propia cuenta. */
 const SOLO_SESION = ["GET /auth/yo", "PUT /auth/contrasena"];

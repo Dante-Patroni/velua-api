@@ -125,6 +125,7 @@ describe("CotizacionPanelService con el cotizador real", () => {
     precioAnterior: null,
     stock: 20,
     activa: true,
+    esSet: false,
     productoId: id,
     producto: {
       id,

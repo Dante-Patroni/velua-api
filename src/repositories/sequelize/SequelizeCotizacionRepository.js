@@ -1,5 +1,5 @@
 const { Op, literal } = require("sequelize");
-const { sqlCategoriaVisibleDeProducto } = require("./condiciones");
+const { sqlCategoriaVisibleDeProducto, sqlEsSet, booleanoDeMysql } = require("./condiciones");
 const CotizacionRepository = require("../CotizacionRepository");
 
 /**
@@ -38,7 +38,17 @@ class SequelizeCotizacionRepository extends CotizacionRepository {
       where: { id: { [Op.in]: ids } },
       // precioAnterior: si está, la variante está en oferta y el descuento por
       // medio de pago no se le suma (premisa de Ofertas del PLAN).
-      attributes: ["id", "nombre", "precio", "precioAnterior", "stock", "activa", "productoId"],
+      // esSet (H8): con la regla única; el cotizador decide qué hacer con un set.
+      attributes: [
+        "id",
+        "nombre",
+        "precio",
+        "precioAnterior",
+        "stock",
+        "activa",
+        "productoId",
+        [literal(sqlEsSet("Variante")), "esSet"],
+      ],
       include: [
         {
           model: this.models.Producto,
@@ -63,10 +73,12 @@ class SequelizeCotizacionRepository extends CotizacionRepository {
       ],
     });
 
-    // MySQL devuelve 1 o 0. La conversión es explícita: solo 1 es visible, y
-    // cualquier otra cosa (0, null, un texto) es no visible.
+    // MySQL devuelve 1 o 0. Categoría: solo 1 es visible, y cualquier otra cosa no lo
+    // es (falla cerrado: no visible bloquea). esSet: solo 1 o 0 valen; cualquier otra
+    // cosa queda undefined y el cotizador corta, porque «no es set» habilita vender.
     return variantes.map((v) => {
-      const json = v.toJSON();
+      const json = { ...v.toJSON() };
+      json.esSet = booleanoDeMysql(json.esSet);
       return json.producto
         ? {
             ...json,

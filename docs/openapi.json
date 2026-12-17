@@ -1308,12 +1308,13 @@
               "VARIANTE_INACTIVA",
               "PRODUCTO_INACTIVO",
               "CATEGORIA_INACTIVA",
+              "SET_SIN_ELECCION",
               "PROXIMAMENTE",
               "SIN_STOCK",
               "AJUSTADO_POR_STOCK",
               "AJUSTADO_POR_TOPE"
             ],
-            "description": "Los seis primeros sacan el producto del carrito. Sin sesión de panel, VARIANTE_INEXISTENTE, PRODUCTO_INACTIVO y CATEGORIA_INACTIVA llegan como VARIANTE_INACTIVA y sin nombre. Los dos ultimos reducen la cantidad: AJUSTADO_POR_STOCK es un limite fisico, AJUSTADO_POR_TOPE es comercial y conviene invitar a escribir por WhatsApp."
+            "description": "Los siete primeros sacan el producto del carrito. Sin sesión de panel, VARIANTE_INEXISTENTE, PRODUCTO_INACTIVO, CATEGORIA_INACTIVA y SET_SIN_ELECCION llegan como VARIANTE_INACTIVA y sin nombre. SET_SIN_ELECCION: es un set y la línea no trae lo elegido (hasta H8-2, un set no se vende). Los dos ultimos reducen la cantidad: AJUSTADO_POR_STOCK es un limite fisico, AJUSTADO_POR_TOPE es comercial y conviene invitar a escribir por WhatsApp."
           },
           "producto": {
             "type": "string",
@@ -2894,6 +2895,135 @@
             "type": "integer"
           }
         }
+      },
+      "OpcionCombo": {
+        "type": "object",
+        "required": [
+          "varianteId",
+          "producto",
+          "variante",
+          "stock",
+          "vendible"
+        ],
+        "properties": {
+          "varianteId": {
+            "type": "integer"
+          },
+          "producto": {
+            "type": "string",
+            "nullable": true
+          },
+          "variante": {
+            "type": "string",
+            "nullable": true
+          },
+          "stock": {
+            "type": "integer",
+            "description": "Solo en el panel. En lo público va hayStock (K5)."
+          },
+          "vendible": {
+            "type": "boolean",
+            "description": "Activa, con el producto publicado y la categoría visible, y no es un set."
+          }
+        }
+      },
+      "ParteCombo": {
+        "type": "object",
+        "required": [
+          "id",
+          "nombre",
+          "cantidad",
+          "opciones"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Cambia cada vez que se guarda la configuración."
+          },
+          "nombre": {
+            "type": "string",
+            "example": "Elegí 2 jabones"
+          },
+          "cantidad": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "opciones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpcionCombo"
+            }
+          }
+        }
+      },
+      "Combo": {
+        "type": "object",
+        "required": [
+          "varianteId",
+          "esSet",
+          "disponible",
+          "partes",
+          "ofrecidaPor",
+          "avisos"
+        ],
+        "properties": {
+          "varianteId": {
+            "type": "integer"
+          },
+          "esSet": {
+            "type": "boolean",
+            "description": "true si tiene al menos una parte a elegir."
+          },
+          "disponible": {
+            "type": "boolean",
+            "description": "Informativo: cada parte tiene stock suficiente entre lo que se vende. Hasta H8-2 un set no se vende igual (SET_SIN_ELECCION).\n"
+          },
+          "partes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParteCombo"
+            }
+          },
+          "ofrecidaPor": {
+            "type": "array",
+            "description": "Sets en cuya lista está esta variante. Si hay alguno, no puede ser un set.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "varianteId": {
+                  "type": "integer"
+                },
+                "producto": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "variante": {
+                  "type": "string",
+                  "nullable": true
+                }
+              }
+            }
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "parteId": {
+                  "type": "integer"
+                },
+                "codigo": {
+                  "type": "string",
+                  "enum": [
+                    "PARTE_SIN_STOCK_SUFICIENTE",
+                    "OPCION_NO_SE_VENDE"
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -4263,7 +4393,7 @@
           "Admin - Productos"
         ],
         "summary": "Borrar un producto",
-        "description": "Borra el producto con sus variantes e imagenes, incluidos los archivos en el proveedor.\n\nSolo funciona con productos que NUNCA se vendieron. Si alguna variante figura en un pedido, responde 409 con PRODUCTO_CON_VENTAS: borrarlo dejaria ese pedido apuntando a un producto que ya no existe. Para ese caso esta despublicar, que lo saca de la tienda y conserva el historial.\n\nRequiere el permiso CATALOGO_BORRAR, que solo tiene el rol admin: el operador puede despublicar, que cubre casi todos los casos.\n",
+        "description": "Borra el producto con sus variantes e imagenes, incluidos los archivos en el proveedor.\n\nSolo funciona con productos que NUNCA se vendieron. Si alguna variante figura en un pedido, responde 409 con PRODUCTO_CON_VENTAS: borrarlo dejaria ese pedido apuntando a un producto que ya no existe. Para ese caso esta despublicar, que lo saca de la tienda y conserva el historial.\n\nTampoco se borra si alguna variante esta en la lista de un set: responde 409 con PRODUCTO_EN_SET. Primero hay que sacarla de la lista del set.\n\nRequiere el permiso CATALOGO_BORRAR, que solo tiene el rol admin: el operador puede despublicar, que cubre casi todos los casos.\n",
         "security": [
           {
             "cookieAuth": []
@@ -4288,7 +4418,7 @@
             "$ref": "#/components/responses/NoEncontrado"
           },
           "409": {
-            "description": "El producto tiene ventas registradas",
+            "description": "El producto tiene ventas registradas (PRODUCTO_CON_VENTAS) o esta en la lista de un set (PRODUCTO_EN_SET)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5758,6 +5888,167 @@
           },
           "429": {
             "description": "LIMITE_SUPERADO",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/productos/{id}/variantes/{varianteId}/combo": {
+      "get": {
+        "tags": [
+          "Admin - Productos"
+        ],
+        "summary": "Ver la configuración de un set",
+        "description": "Las partes a elegir y la lista de cada una, con el stock y si se vende hoy. Una variante sin partes no es un set (esSet false, partes vacío).\n",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdRuta"
+          },
+          {
+            "$ref": "#/components/parameters/VarianteIdRuta"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuración del set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Combo"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/DatosInvalidos"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutorizado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "description": "No existe la variante, o no es de ese producto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Admin - Productos"
+        ],
+        "summary": "Guardar la configuración de un set",
+        "description": "Reemplaza la configuración entera, en una transacción: los ids de las partes cambian. Con partes vacío, la variante deja de ser set. Solo el admin (CATALOGO_EDITAR): la lista decide qué se entrega por el precio del set. Cada opción que entra o sale, y el total de unidades, quedan en el registro de cambios del catálogo.\n\nSe rechaza (DATOS_INVALIDOS con el detalle): un set dentro de otro set (como opción, o una variante que ya está en la lista de otro set), el set como opción de sí mismo, una opción que no existe o no se vende, una parte sin opciones, opciones repetidas, más de 5 partes, más de 50 opciones por parte o una cantidad fuera de 1 a 10. Cualquier campo de más también.\n",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdRuta"
+          },
+          {
+            "$ref": "#/components/parameters/VarianteIdRuta"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "partes"
+                ],
+                "properties": {
+                  "partes": {
+                    "type": "array",
+                    "maxItems": 5,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "nombre",
+                        "cantidad",
+                        "opciones"
+                      ],
+                      "properties": {
+                        "nombre": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60,
+                          "example": "Jabones"
+                        },
+                        "cantidad": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10,
+                          "example": 2
+                        },
+                        "opciones": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 50,
+                          "items": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "example": [
+                            12,
+                            14,
+                            15
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Configuración guardada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Combo"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/DatosInvalidos"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutorizado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "description": "No existe la variante, o no es de ese producto",
             "content": {
               "application/json": {
                 "schema": {

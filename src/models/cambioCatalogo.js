@@ -7,6 +7,9 @@ const CAMPOS_REGISTRADOS = Object.freeze([
   "peso_gramos",
   "activa",
   "producto_activo",
+  // Sets (H8, C11): una opción que entra o sale de la lista, y el total de unidades.
+  "combo_opcion",
+  "combo_unidades",
 ]);
 
 /**

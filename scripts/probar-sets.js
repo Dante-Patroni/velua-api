@@ -1,0 +1,303 @@
+/**
+ * Prueba con MySQL real de la configuración de sets (H8-1,
+ * claude/diseno-h8-combos.md).
+ *
+ * Arma una categoría, un producto «set» y tres productos sueltos, y verifica:
+ *
+ * 1. Guardar una configuración: partes y listas en la base, y el registro de
+ *    cambios (C11) con las opciones que entran y las unidades.
+ * 2. Que lo guardado se ve igual al leerlo (GET del panel).
+ * 3. **C12, un set no va adentro de otro:** agregar un set como opción, o convertir
+ *    en set una variante que está en la lista de otro, se rechaza y no guarda nada.
+ * 4. **C12 con carrera:** dos guardados simultáneos que, juntos, armarían un set
+ *    dentro de otro (A ofrece X, y X pasa a ser set). Con el bloqueo por fila de
+ *    variante, siempre gana uno solo; nunca quedan los dos. Se repite varias veces.
+ * 5. **Hasta H8-2 un set no se vende:** la cotización y el checkout leen `esSet`
+ *    con la regla única, y el cotizador saca el set del carrito.
+ * 6. Un producto que está en la lista de un set no se borra (PRODUCTO_EN_SET), y la
+ *    base lo impide igual (RESTRICT).
+ * 7. Guardar sin partes: la variante deja de ser set y se registra la salida.
+ *
+ * Crea sus propias filas y las borra al terminar.
+ *
+ *   node scripts/probar-sets.js
+ *
+ * Termina con código 1 si algo no se cumple, así puede correr en el CI.
+ */
+require("dotenv").config();
+
+const { exigirEntornoDeDesarrollo, exigirBaseLocal } = require("../src/config/soloDesarrollo");
+
+const NOMBRE = "Prueba de la configuración de sets";
+
+/**
+ * @description Corta la prueba con un mensaje y código de error.
+ * @param {string} mensaje - Qué falló.
+ * @returns {never}
+ */
+const fallar = (mensaje) => {
+  console.error(`\n✗ ${mensaje}`);
+  process.exit(1);
+};
+
+// Crea y borra filas del catálogo: nunca contra una base real.
+try {
+  exigirEntornoDeDesarrollo(NOMBRE);
+  exigirBaseLocal(NOMBRE);
+} catch (error) {
+  fallar(error.message);
+}
+
+const db = require("../src/models");
+const SequelizeComboRepository = require("../src/repositories/sequelize/SequelizeComboRepository");
+const SequelizeCotizacionRepository = require("../src/repositories/sequelize/SequelizeCotizacionRepository");
+const SequelizePedidoRepository = require("../src/repositories/sequelize/SequelizePedidoRepository");
+const SequelizeProductoRepository = require("../src/repositories/sequelize/SequelizeProductoRepository");
+const { ComboAdminService } = require("../src/services/catalogo/ComboAdminService");
+const { Cotizador, AVISOS } = require("../src/services/cotizador");
+
+/**
+ * @description Afirma una condición de la prueba.
+ * @param {boolean} condicion - Lo que tiene que cumplirse.
+ * @param {string} mensaje - Qué falló, si no se cumple.
+ * @returns {void}
+ */
+const exigir = (condicion, mensaje) => {
+  if (!condicion) throw new Error(mensaje);
+};
+
+/**
+ * @description Ejecuta y devuelve el código de error, o null si no falló.
+ * @param {() => Promise<*>} fn - Lo que se ejecuta.
+ * @returns {Promise<string|null>} El mensaje del error, o null.
+ */
+const errorDe = async (fn) => {
+  try {
+    await fn();
+    return null;
+  } catch (error) {
+    return error.message;
+  }
+};
+
+const RONDAS_CARRERA = 10;
+const USUARIO = 1;
+
+(async () => {
+  const marca = `prueba-sets-${Date.now()}`;
+  const productos = [];
+  let categoria = null;
+  let fallo = null;
+
+  try {
+    categoria = await db.Categoria.create({
+      nombre: `Sets ${marca}`,
+      slug: `${marca}-cat`,
+      orden: 0,
+      activa: true,
+    });
+    /**
+     * @description Crea un producto con una variante que se vende.
+     * @param {string} sufijo - Para el nombre y el slug.
+     * @returns {Promise<Object>} La variante.
+     */
+    const crear = async (sufijo) => {
+      const producto = await db.Producto.create({
+        categoriaId: categoria.id,
+        nombre: `${sufijo} ${marca}`,
+        slug: `${marca}-${sufijo.toLowerCase()}`,
+        activo: true,
+        destacado: false,
+      });
+      productos.push(producto);
+      return db.Variante.create({
+        productoId: producto.id,
+        nombre: "100 g",
+        precio: "1000.00",
+        stock: 5,
+        activa: true,
+      });
+    };
+    const set = await crear("Set");
+    const otroSet = await crear("OtroSet");
+    const [a, b, c] = [await crear("A"), await crear("B"), await crear("C")];
+
+    const servicio = new ComboAdminService(new SequelizeComboRepository(db));
+    const guardar = (variante, partes) =>
+      servicio.reemplazar(variante.productoId, variante.id, partes, { usuarioId: USUARIO });
+    const registro = (variante) =>
+      db.CambioCatalogo.findAll({
+        where: { varianteId: variante.id, campo: ["combo_opcion", "combo_unidades"] },
+        order: [["id", "ASC"]],
+        raw: true,
+      });
+
+    // 1 y 2. Guardar y leer.
+    const guardado = await guardar(set, [
+      { nombre: "Jabones", cantidad: 2, opciones: [b.id, a.id] },
+      { nombre: "Extra", cantidad: 1, opciones: [c.id] },
+    ]);
+    exigir(guardado.esSet === true, "1: el set guardado no dice esSet");
+    exigir(
+      JSON.stringify(
+        guardado.partes.map((p) => [p.nombre, p.cantidad, p.opciones.map((o) => o.varianteId)])
+      ) ===
+        JSON.stringify([
+          ["Jabones", 2, [a.id, b.id].sort((x, y) => x - y)],
+          ["Extra", 1, [c.id]],
+        ]),
+      `1: lo guardado no es lo pedido: ${JSON.stringify(guardado.partes)}`
+    );
+    const leido = await servicio.obtener(set.productoId, set.id);
+    exigir(
+      JSON.stringify(leido) === JSON.stringify(guardado),
+      "2: lo leído no coincide con lo guardado"
+    );
+    const filas = await registro(set);
+    exigir(
+      filas.filter((f) => f.campo === "combo_opcion" && f.valorAnterior === null).length === 3 &&
+        filas.some(
+          (f) => f.campo === "combo_unidades" && f.valorAnterior === "0" && f.valorNuevo === "3"
+        ) &&
+        filas.every((f) => f.usuarioId === USUARIO),
+      `1: el registro no tiene las 3 opciones y las unidades: ${JSON.stringify(filas)}`
+    );
+    console.log("✓ 1 y 2: guarda partes y listas, se leen igual y quedan en el registro");
+
+    // 3. C12 sin carrera.
+    const partesAntes = JSON.stringify((await servicio.obtener(set.productoId, set.id)).partes);
+    exigir(
+      (await errorDe(() =>
+        guardar(otroSet, [{ nombre: "Sets", cantidad: 1, opciones: [set.id] }])
+      )) === "DATOS_INVALIDOS",
+      "3: se aceptó un set como opción de otro set"
+    );
+    exigir(
+      (await errorDe(() => guardar(a, [{ nombre: "Algo", cantidad: 1, opciones: [c.id] }]))) ===
+        "DATOS_INVALIDOS",
+      "3: se aceptó convertir en set una variante que está en la lista de otro set"
+    );
+    exigir(
+      (await servicio.obtener(otroSet.productoId, otroSet.id)).esSet === false &&
+        (await servicio.obtener(a.productoId, a.id)).esSet === false &&
+        JSON.stringify((await servicio.obtener(set.productoId, set.id)).partes) === partesAntes,
+      "3: un guardado rechazado dejó algo escrito"
+    );
+    console.log(
+      "✓ 3: un set no entra en otro set, en ninguna de las dos direcciones, y el rechazo no escribe nada"
+    );
+
+    // 4. C12 con carrera. otroSet ofrece c, y en simultáneo c pasa a ser set.
+    let ganoOfrecer = 0;
+    let ganoConvertir = 0;
+    await guardar(set, []);
+    for (let ronda = 0; ronda < RONDAS_CARRERA; ronda += 1) {
+      const [ofrecer, convertir] = await Promise.all([
+        errorDe(() => guardar(otroSet, [{ nombre: "Uno", cantidad: 1, opciones: [c.id] }])),
+        errorDe(() => guardar(c, [{ nombre: "Uno", cantidad: 1, opciones: [a.id] }])),
+      ]);
+      const otroOfreceC = (await servicio.obtener(otroSet.productoId, otroSet.id)).esSet;
+      const cEsSet = (await servicio.obtener(c.productoId, c.id)).esSet;
+      exigir(
+        !(otroOfreceC && cEsSet),
+        `4, ronda ${ronda + 1}: quedaron los dos (un set dentro de otro): ${ofrecer} / ${convertir}`
+      );
+      exigir(
+        (ofrecer === null) !== (convertir === null),
+        `4, ronda ${ronda + 1}: tenía que ganar uno solo: ${ofrecer} / ${convertir}`
+      );
+      if (ofrecer === null) ganoOfrecer += 1;
+      else ganoConvertir += 1;
+      await guardar(otroSet, []);
+      await guardar(c, []);
+    }
+    console.log(
+      `✓ 4: en ${RONDAS_CARRERA} carreras ganó siempre uno solo (ofrecer ${ganoOfrecer}, convertir ${ganoConvertir}); nunca un set dentro de otro`
+    );
+
+    // 5. Hasta H8-2 un set no se vende.
+    await guardar(set, [{ nombre: "Jabones", cantidad: 2, opciones: [a.id, b.id] }]);
+    const [deCotizacion] = await new SequelizeCotizacionRepository(db).buscarVariantes([set.id]);
+    const deCheckout = await new SequelizePedidoRepository(db).transaccion(async (tx) => {
+      const [v] = await tx.buscarVariantes([set.id, a.id]);
+      const [suelta] = (await tx.buscarVariantes([a.id])) ?? [];
+      return { set: v.esSet, suelta: suelta.esSet };
+    });
+    exigir(deCotizacion.esSet === true, `5: la cotización no ve el set (${deCotizacion.esSet})`);
+    exigir(
+      deCheckout.set === true && deCheckout.suelta === false,
+      `5: el checkout no ve el set: ${JSON.stringify(deCheckout)}`
+    );
+    const cotizador = new Cotizador(new SequelizeCotizacionRepository(db));
+    const items = [
+      { varianteId: set.id, cantidad: 1 },
+      { varianteId: a.id, cantidad: 1 },
+    ];
+    const publica = await cotizador.cotizar({ items });
+    const interna = await cotizador.cotizar({ items, detalleInterno: true });
+    exigir(
+      JSON.stringify(publica.items.map((i) => i.varianteId)) === JSON.stringify([a.id]) &&
+        JSON.stringify(publica.avisos) ===
+          JSON.stringify([{ varianteId: set.id, motivo: AVISOS.VARIANTE_INACTIVA }]) &&
+        interna.avisos[0]?.motivo === AVISOS.SET_SIN_ELECCION,
+      `5: el cotizador no saca el set: ${JSON.stringify({ publica: publica.avisos, interna: interna.avisos })}`
+    );
+    console.log(
+      "✓ 5: cotización y checkout ven el set con la regla única, y el cotizador lo saca (SET_SIN_ELECCION)"
+    );
+
+    // 6. Un producto en la lista de un set no se borra.
+    const productoRepo = new SequelizeProductoRepository(db);
+    exigir(
+      (await productoRepo.estaEnUnSet(a.productoId)) === true,
+      "6: estaEnUnSet no ve a A en la lista"
+    );
+    exigir(
+      (await productoRepo.estaEnUnSet(c.productoId)) === false,
+      "6: estaEnUnSet ve a C, que no está en la lista"
+    );
+    const restringe = await errorDe(() => productoRepo.borrar(a.productoId));
+    exigir(
+      restringe !== null && (await db.Variante.findByPk(a.id)) !== null,
+      "6: la base dejó borrar un producto que está en un set"
+    );
+    console.log("✓ 6: un producto en la lista de un set no se borra (la base lo restringe igual)");
+
+    // 7. Deja de ser set.
+    const sinPartes = await guardar(set, []);
+    const ultimas = (await registro(set)).slice(-3);
+    exigir(sinPartes.esSet === false, "7: sin partes, sigue siendo set");
+    exigir(
+      ultimas.some(
+        (f) => f.campo === "combo_unidades" && f.valorAnterior === "2" && f.valorNuevo === "0"
+      ),
+      `7: el registro no muestra la salida: ${JSON.stringify(ultimas)}`
+    );
+    console.log("✓ 7: sin partes deja de ser set, y queda en el registro");
+  } catch (error) {
+    fallo = error;
+  } finally {
+    const ids = productos.map((p) => p.id);
+    if (ids.length > 0) {
+      const variantes = (await db.Variante.findAll({ where: { productoId: ids }, raw: true })).map(
+        (v) => v.id
+      );
+      if (variantes.length > 0) {
+        await db.sequelize.query(
+          "DELETE FROM combo_partes WHERE combo_variante_id IN (:variantes)",
+          {
+            replacements: { variantes },
+          }
+        );
+        await db.CambioCatalogo.destroy({ where: { varianteId: variantes } });
+      }
+      await db.Variante.destroy({ where: { productoId: ids } });
+      await db.Producto.destroy({ where: { id: ids } });
+    }
+    if (categoria) await categoria.destroy();
+    await db.sequelize.close();
+  }
+
+  if (fallo) fallar(fallo.message);
+  console.log("\nLa configuración de sets cumple C11 y C12, y un set no se vende hasta H8-2.");
+})();

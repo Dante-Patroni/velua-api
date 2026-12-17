@@ -18,6 +18,13 @@ const ALIAS_CATEGORIA = Object.freeze(["Categoria", "categoria"]);
 const ALIAS_PRODUCTO = Object.freeze(["producto", "pr"]);
 
 /**
+ * @description Alias de la tabla de variantes con los que se usa `sqlEsSet`:
+ * `Variante` cuando la consulta parte de las variantes con el ORM y `v` en el SQL a
+ * mano. Lista cerrada, por el mismo motivo que `ALIAS_CATEGORIA`.
+ */
+const ALIAS_VARIANTE = Object.freeze(["Variante", "v"]);
+
+/**
  * @description Corta si el alias no está en la lista. Compara con `includes`, que
  * no convierte tipos: un objeto con `toString` o un array con el alias no pasan.
  * @param {*} alias - Alias recibido.
@@ -110,6 +117,41 @@ const sqlCategoriaVisibleDeProducto = (aliasProducto) => {
 };
 
 /**
+ * @description Expresión SQL que vale 1 si la variante es un **set** (tiene al
+ * menos una parte a elegir) y 0 si no (claude/diseno-h8-combos.md). Es **la**
+ * regla: el cotizador, el checkout, el catálogo y la configuración de sets la
+ * usan, y ningún otro código deduce si algo es un set por su cuenta.
+ *
+ * El repositorio la convierte con `=== 1`, y el cotizador exige un booleano.
+ *
+ * @param {string} aliasVariante - Alias de la tabla de variantes en la consulta.
+ * @returns {string} Expresión SQL.
+ * @throws {Error} ALIAS_NO_PERMITIDO si el alias no está en la lista.
+ */
+const sqlEsSet = (aliasVariante) => {
+  exigirAlias(aliasVariante, ALIAS_VARIANTE);
+  return (
+    "EXISTS (SELECT 1 FROM combo_partes `cpe` " +
+    `WHERE \`cpe\`.\`combo_variante_id\` = \`${aliasVariante}\`.\`id\`)`
+  );
+};
+
+/**
+ * @description Convierte un booleano leído de MySQL **solo si es un valor conocido**:
+ * `1` → true y `0` → false. Cualquier otra cosa (`"1"`, `null`, `true`, `undefined`)
+ * da `undefined`, y quien lo usa tiene que cortar. Para los datos donde `false`
+ * **habilita** algo (como `esSet`: «no es set» deja vender sin elegir), un `=== 1`
+ * fallaría abierto ante un valor inesperado (revisión del #136).
+ * @param {*} valor - Valor de la base.
+ * @returns {boolean|undefined} true, false, o undefined si no es 1 ni 0.
+ */
+const booleanoDeMysql = (valor) => {
+  if (valor === 1) return true;
+  if (valor === 0) return false;
+  return undefined;
+};
+
+/**
  * @description Escapa los comodines del `LIKE` de MySQL (`%` y `_`) y la barra
  * invertida, que es su carácter de escape. Sequelize ya escapa el valor contra
  * la inyección (comillas), pero no los comodines: sin esto, buscar `%` devuelve
@@ -138,6 +180,9 @@ const contiene = (texto) => `%${escaparLike(texto)}%`;
 module.exports = {
   ALIAS_CATEGORIA,
   ALIAS_PRODUCTO,
+  ALIAS_VARIANTE,
+  sqlEsSet,
+  booleanoDeMysql,
   padreActivo,
   categoriaVisible,
   sqlCategoriaVisibleDeProducto,
