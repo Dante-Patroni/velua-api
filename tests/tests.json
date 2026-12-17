@@ -10063,7 +10063,7 @@
     },
     {
       "name": "Admin - Sets (H8-1)",
-      "description": "Configuración de sets: guardar y ver, lista blanca, un set no va adentro de otro, permisos, y que un set no se vende hasta H8-2. Crea su propio producto y lo borra al final; termina con la sesión de admin.",
+      "description": "Configuración de sets: guardar y ver, lista blanca, un set no va adentro de otro, permisos, y que un set sin elegir no se vende. Crea su propio producto y lo borra al final; termina con la sesión de admin.",
       "item": [
         {
           "name": "POST /auth/login (admin, sets)",
@@ -10571,7 +10571,7 @@
           ]
         },
         {
-          "name": "POST /cotizar con el set (hasta H8-2 no se vende)",
+          "name": "POST /cotizar con el set sin elegir",
           "request": {
             "method": "POST",
             "header": [
@@ -10905,9 +10905,1150 @@
           ]
         }
       ]
+    },
+    {
+      "name": "Ventas - Sets (H8-2)",
+      "description": "Venta de sets: la tienda y el panel mandan lo elegido, el servidor valida contra la lista del set, descuenta lo elegido y nunca el set, lo congela en el pedido y lo repone al cancelar. Crea sus propios productos; al final cancela los pedidos y desactiva los productos (no se pueden borrar porque tienen pedidos). Termina con la sesión de admin.",
+      "item": [
+        {
+          "name": "POST /auth/login (admin, venta de sets)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"{{admin_email}}\",\"password\":\"{{admin_password}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/productos (lo que se elige)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"categoriaId\": {{categoria_id}}, \"nombre\": \"Jabón para sets Newman {{$timestamp}}{{$randomInt}}\", \"variantes\": [{ \"nombre\": \"100 g\", \"precio\": \"1000\", \"stock\": 10 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const pr = pm.response.json();",
+                  "pm.collectionVariables.set('sv_a_producto_id', pr.id);",
+                  "pm.collectionVariables.set('sv_a_id', pr.variantes[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/productos (el set)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"categoriaId\": {{categoria_id}}, \"nombre\": \"Set para vender Newman {{$timestamp}}{{$randomInt}}\", \"variantes\": [{ \"nombre\": \"Set\", \"precio\": \"9000\", \"stock\": 0 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const pr = pm.response.json();",
+                  "pm.collectionVariables.set('sv_set_producto_id', pr.id);",
+                  "pm.collectionVariables.set('sv_set_id', pr.variantes[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT combo: elegí 2 de la lista",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{sv_set_producto_id}}/variantes/{{sv_set_id}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{sv_set_producto_id}}",
+                "variantes",
+                "{{sv_set_id}}",
+                "combo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"partes\": [{\"nombre\": \"Jabones\", \"cantidad\": 2, \"opciones\": [{{sv_a_id}}]}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('sv_parte_id', pm.response.json().partes[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /cotizar con el set y lo elegido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\": [{ \"varianteId\": {{sv_set_id}}, \"cantidad\": 1, \"elecciones\": [{ \"parteId\": {{sv_parte_id}}, \"componentes\": [{{sv_a_id}}, {{sv_a_id}}] }] }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const [i] = r.items;",
+                  "pm.test('Cobra el precio del set', () => { pm.expect(i.varianteId).to.eql(Number(pm.collectionVariables.get('sv_set_id'))); pm.expect(i.precioUnitario).to.eql('9000.00'); });",
+                  "pm.test('Devuelve lo elegido normalizado', () => pm.expect(i.elecciones).to.eql([{ parteId: Number(pm.collectionVariables.get('sv_parte_id')), componentes: [Number(pm.collectionVariables.get('sv_a_id')), Number(pm.collectionVariables.get('sv_a_id'))] }]));",
+                  "pm.test('Detalla lo que lleva', () => { pm.expect(i.componentes).to.have.length(1); pm.expect(i.componentes[0].cantidadPorSet).to.eql(2); pm.expect(i.componentes[0].parteNombre).to.eql('Jabones'); });",
+                  "pm.test('Sin avisos', () => pm.expect(r.avisos).to.eql([]));",
+                  "pm.collectionVariables.set('sv_total', r.totales.total);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /cotizar con un producto que no está en la lista (C1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\": [{ \"varianteId\": {{sv_set_id}}, \"cantidad\": 1, \"elecciones\": [{ \"parteId\": {{sv_parte_id}}, \"componentes\": [{{sv_a_id}}, {{variante_con_stock}}] }] }, { \"varianteId\": {{variante_con_stock}}, \"cantidad\": 1 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "El producto existe y tiene stock, pero no es una de las opciones del set: no se entrega."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('El set sale del carrito y queda lo otro', () => pm.expect(r.items.map((i) => i.varianteId)).to.eql([Number(pm.collectionVariables.get('variante_con_stock'))]));",
+                  "pm.test('Aviso ELECCION_INVALIDA', () => pm.expect(r.avisos.map((a) => a.motivo)).to.eql(['ELECCION_INVALIDA']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /cotizar con menos productos que los que lleva la parte (C2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\": [{ \"varianteId\": {{sv_set_id}}, \"cantidad\": 1, \"elecciones\": [{ \"parteId\": {{sv_parte_id}}, \"componentes\": [{{sv_a_id}}] }] }, { \"varianteId\": {{variante_con_stock}}, \"cantidad\": 1 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('El set sale del carrito y queda lo otro', () => pm.expect(r.items.map((i) => i.varianteId)).to.eql([Number(pm.collectionVariables.get('variante_con_stock'))]));",
+                  "pm.test('Aviso ELECCION_INVALIDA', () => pm.expect(r.avisos.map((a) => a.motivo)).to.eql(['ELECCION_INVALIDA']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /cotizar con elecciones en un producto común",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\": [{ \"varianteId\": {{sv_a_id}}, \"cantidad\": 1, \"elecciones\": [{ \"parteId\": {{sv_parte_id}}, \"componentes\": [{{sv_a_id}}, {{sv_a_id}}] }] }, { \"varianteId\": {{variante_con_stock}}, \"cantidad\": 1 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Sale del carrito con ELECCION_INVALIDA', () => pm.expect(r.avisos.map((a) => [a.varianteId, a.motivo])).to.eql([[Number(pm.collectionVariables.get('sv_a_id')), 'ELECCION_INVALIDA']]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /cotizar con el set sin elegir",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\": [{ \"varianteId\": {{sv_set_id}}, \"cantidad\": 1 }, { \"varianteId\": {{variante_con_stock}}, \"cantidad\": 1 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "La tienda ve el aviso genérico; el panel ve SET_SIN_ELECCION."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('El set sale del carrito y queda lo otro', () => pm.expect(r.items.map((i) => i.varianteId)).to.eql([Number(pm.collectionVariables.get('variante_con_stock'))]));",
+                  "pm.test('Aviso VARIANTE_INACTIVA', () => pm.expect(r.avisos.map((a) => a.motivo)).to.eql(['VARIANTE_INACTIVA']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /cotizar con un campo de más en la elección",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\": [{ \"varianteId\": {{sv_set_id}}, \"cantidad\": 1, \"elecciones\": [{ \"parteId\": {{sv_parte_id}}, \"componentes\": [{{sv_a_id}}, {{sv_a_id}}], \"precio\": \"1.00\" }] }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('DATOS_INVALIDOS', () => pm.expect(pm.response.json().error).to.eql('DATOS_INVALIDOS'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /cotizar con un componente como texto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\": [{ \"varianteId\": {{sv_set_id}}, \"cantidad\": 1, \"elecciones\": [{ \"parteId\": {{sv_parte_id}}, \"componentes\": [\"{{sv_a_id}}\", {{sv_a_id}}] }] }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('DATOS_INVALIDOS', () => pm.expect(pm.response.json().error).to.eql('DATOS_INVALIDOS'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /cotizar con la misma parte dos veces",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\": [{ \"varianteId\": {{sv_set_id}}, \"cantidad\": 1, \"elecciones\": [{ \"parteId\": {{sv_parte_id}}, \"componentes\": [{{sv_a_id}}] }, { \"parteId\": {{sv_parte_id}}, \"componentes\": [{{sv_a_id}}] }] }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('DATOS_INVALIDOS', () => pm.expect(pm.response.json().error).to.eql('DATOS_INVALIDOS'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /pedidos con el set (tienda)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pedidos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pedidos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{sv_set_id}}, \"cantidad\": 1, \"elecciones\": [{ \"parteId\": {{sv_parte_id}}, \"componentes\": [{{sv_a_id}}, {{sv_a_id}}] }] }],\n  \"cliente\": { \"nombre\": \"Prueba Newman Sets\", \"email\": \"newman-sets@ejemplo.test\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"retiro\" },\n  \"medioPago\": \"transferencia\",\n  \"totalEsperado\": \"{{sv_total}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Cobra el total cotizado', () => pm.expect(pm.response.json().total).to.eql(pm.collectionVariables.get('sv_total')));",
+                  "pm.collectionVariables.set('sv_pedido_numero', pm.response.json().numero);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el producto elegido (descontó 2)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{sv_a_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{sv_a_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('El stock del producto elegido es 8', () => pm.expect(pm.response.json().variantes[0].stock).to.eql(8));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el set después de la venta",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{sv_set_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{sv_set_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('El set no tiene stock propio y no se tocó (K8)', () => pm.expect(pm.response.json().variantes[0].stock).to.eql(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/pedidos (busca el pedido del set)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos?limite=50",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json().datos.find((d) => d.numero === pm.collectionVariables.get('sv_pedido_numero'));",
+                  "pm.test('Encuentra el pedido', () => pm.expect(p).to.be.an('object'));",
+                  "if (p) pm.collectionVariables.set('sv_pedido_id', p.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/ventas/cotizacion con el set",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/ventas/cotizacion",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "ventas",
+                "cotizacion"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\": [{ \"varianteId\": {{sv_set_id}}, \"cantidad\": 1, \"elecciones\": [{ \"parteId\": {{sv_parte_id}}, \"componentes\": [{{sv_a_id}}, {{sv_a_id}}] }] }], \"entrega\": { \"metodo\": \"en_mano\" }}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const c = pm.response.json();",
+                  "pm.test('El panel ve lo elegido', () => pm.expect(c.items[0].componentes[0].cantidadPorSet).to.eql(2));",
+                  "pm.collectionVariables.set('sv_total_efectivo', c.mediosPago.efectivo.total);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/ventas/cotizacion con el set sin elegir",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/ventas/cotizacion",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "ventas",
+                "cotizacion"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\": [{ \"varianteId\": {{sv_set_id}}, \"cantidad\": 1 }, { \"varianteId\": {{variante_con_stock}}, \"cantidad\": 1 }], \"entrega\": { \"metodo\": \"en_mano\" }}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('El panel ve SET_SIN_ELECCION', () => pm.expect(pm.response.json().avisos.map((a) => a.motivo)).to.eql(['SET_SIN_ELECCION']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/ventas con el set (efectivo, pendiente)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/ventas",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "ventas"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{sv_set_id}}, \"cantidad\": 1, \"elecciones\": [{ \"parteId\": {{sv_parte_id}}, \"componentes\": [{{sv_a_id}}, {{sv_a_id}}] }] }],\n  \"cliente\": { \"nombre\": \"Prueba Newman Sets\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"en_mano\" },\n  \"medioPago\": \"efectivo\",\n  \"totalEsperado\": \"{{sv_total_efectivo}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('sv_venta_id', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el producto elegido (descontó 2 más)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{sv_a_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{sv_a_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('El stock del producto elegido es 6', () => pm.expect(pm.response.json().variantes[0].stock).to.eql(6));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/pedidos/:id/cancelacion (pedido de la tienda)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{sv_pedido_id}}/cancelacion",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{sv_pedido_id}}",
+                "cancelacion"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"motivo\": \"Prueba de Newman con sets\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/pedidos/:id/cancelacion (venta del panel)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{sv_venta_id}}/cancelacion",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{sv_venta_id}}",
+                "cancelacion"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"motivo\": \"Prueba de Newman con sets\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el producto elegido (repuesto)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{sv_a_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{sv_a_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('El stock del producto elegido es 10', () => pm.expect(pm.response.json().variantes[0].stock).to.eql(10));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el set después de cancelar",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{sv_set_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{sv_set_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('El set no tiene stock propio y no se tocó (K8)', () => pm.expect(pm.response.json().variantes[0].stock).to.eql(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH desactivar el set",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{sv_set_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{sv_set_producto_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"activo\": false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH desactivar lo que se elige",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{sv_a_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{sv_a_producto_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"activo\": false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "variable": [
+    {
+      "key": "sv_a_producto_id",
+      "value": ""
+    },
+    {
+      "key": "sv_a_id",
+      "value": ""
+    },
+    {
+      "key": "sv_set_producto_id",
+      "value": ""
+    },
+    {
+      "key": "sv_set_id",
+      "value": ""
+    },
+    {
+      "key": "sv_parte_id",
+      "value": ""
+    },
+    {
+      "key": "sv_total",
+      "value": ""
+    },
+    {
+      "key": "sv_total_efectivo",
+      "value": ""
+    },
+    {
+      "key": "sv_pedido_numero",
+      "value": ""
+    },
+    {
+      "key": "sv_pedido_id",
+      "value": ""
+    },
+    {
+      "key": "sv_venta_id",
+      "value": ""
+    },
     {
       "key": "nombre_set",
       "value": ""

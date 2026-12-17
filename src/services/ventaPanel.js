@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { aCentavos, aImporte } = require("../utils/dinero");
+const { normalizarElecciones, claveDeLinea } = require("./sets/elecciones");
 
 /** Medios de pago de una venta del panel. Mercado Pago no: la venta ya ocurrió. */
 const MEDIOS_PANEL = ["efectivo", "transferencia"];
@@ -42,7 +43,9 @@ const textoONull = (valor) => {
  * @description Normaliza el carrito (ítems y entrega) de una venta del panel. Lo
  * usan la venta y su cotización: las dos leen el carrito de la misma manera.
  *
- * - Ítems ordenados por variante: el orden en que se cargaron no cambia la venta.
+ * - Ítems ordenados por variante (y, entre líneas del mismo set, por lo elegido): el
+ *   orden en que se cargaron no cambia la venta.
+ * - Lo elegido en un set, normalizado con la misma regla que la tienda (K6).
  * - Dirección y zona solo con envío. Con retiro o en mano, si vienen, es un error y
  *   no se descartan en silencio: no se guarda un domicilio que no hace falta.
  *
@@ -67,8 +70,18 @@ const normalizarCarrito = (datos) => {
 
   return {
     items: (datos.items ?? [])
-      .map((i) => ({ varianteId: Number(i.varianteId), cantidad: Number(i.cantidad) }))
-      .sort((a, b) => a.varianteId - b.varianteId),
+      .map((i, indice) => {
+        const elecciones = normalizarElecciones(i.elecciones, `items[${indice}].elecciones`);
+        const item = { varianteId: Number(i.varianteId), cantidad: Number(i.cantidad) };
+        return elecciones === null ? item : { ...item, elecciones };
+      })
+      .sort(
+        (a, b) =>
+          a.varianteId - b.varianteId ||
+          claveDeLinea(a.varianteId, a.elecciones ?? null).localeCompare(
+            claveDeLinea(b.varianteId, b.elecciones ?? null)
+          )
+      ),
     entrega: {
       metodo: datos.entrega?.metodo ?? null,
       zonaEnvioId: envio ? Number(datos.entrega.zonaEnvioId) : null,
@@ -126,17 +139,20 @@ const validarItems = (items) => {
     throw datosInvalidos({ items: "Agregá al menos un producto" });
   }
   const vistas = new Set();
-  for (const { varianteId, cantidad } of items) {
+  for (const { varianteId, cantidad, elecciones } of items) {
     if (!Number.isInteger(varianteId) || varianteId < 1) {
       throw datosInvalidos({ items: "Hay una variante inválida" });
     }
     if (!Number.isInteger(cantidad) || cantidad < 1) {
       throw datosInvalidos({ items: "Las cantidades son enteros desde 1" });
     }
-    if (vistas.has(varianteId)) {
+    // La identidad de una línea es la variante más lo elegido (K6), igual que en
+    // la tienda: dos líneas del mismo set con elecciones distintas valen.
+    const clave = claveDeLinea(varianteId, elecciones ?? null);
+    if (vistas.has(clave)) {
       throw datosInvalidos({ items: "Hay una variante repetida" });
     }
-    vistas.add(varianteId);
+    vistas.add(clave);
   }
 };
 
@@ -231,7 +247,12 @@ const normalizarClave = (clave) => {
 const huellaDeVenta = (venta) => {
   const canonica = {
     v: VERSION_HUELLA,
-    items: venta.items.map(({ varianteId, cantidad }) => ({ varianteId, cantidad })),
+    // Lo elegido en un set entra en la huella (H8-2): reintentar con otra elección
+    // es otra venta. Solo cuando viene: una venta sin sets da la misma huella que
+    // antes, así que la versión no cambia.
+    items: venta.items.map(({ varianteId, cantidad, elecciones }) =>
+      elecciones ? { varianteId, cantidad, elecciones } : { varianteId, cantidad }
+    ),
     cliente: {
       nombre: venta.cliente.nombre,
       telefono: venta.cliente.telefono,

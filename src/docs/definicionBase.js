@@ -824,6 +824,7 @@ module.exports = {
               properties: {
                 varianteId: { type: "integer", minimum: 1 },
                 cantidad: { type: "integer", minimum: 1, example: 2 },
+                elecciones: { $ref: "#/components/schemas/EleccionesSet" },
               },
             },
           },
@@ -837,6 +838,28 @@ module.exports = {
             nullable: true,
             enum: ["transferencia", "mercadopago"],
             description: "El descuento por transferencia se aplica solo con ese medio.",
+          },
+        },
+      },
+      EleccionesSet: {
+        type: "array",
+        minItems: 1,
+        maxItems: 5,
+        description:
+          "Solo en un set (H8-2): una entrada por cada parte, con exactamente la cantidad que pide la parte, de la lista de esa parte. Se puede repetir un producto. El orden no importa. Dos líneas del mismo set con la misma elección son la misma línea (se rechazan); con elecciones distintas, son dos. En una variante común no va.",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["parteId", "componentes"],
+          properties: {
+            parteId: { type: "integer", minimum: 1, example: 7 },
+            componentes: {
+              type: "array",
+              minItems: 1,
+              maxItems: 10,
+              items: { type: "integer", minimum: 1 },
+              example: [12, 12],
+            },
           },
         },
       },
@@ -861,6 +884,25 @@ module.exports = {
           },
           precioUnitario: { type: "string", example: "8500.00" },
           subtotal: { type: "string", example: "17000.00" },
+          elecciones: {
+            allOf: [{ $ref: "#/components/schemas/EleccionesSet" }],
+            description: "Solo en un set: lo elegido, normalizado. Identifica la línea.",
+          },
+          componentes: {
+            type: "array",
+            description:
+              "Solo en un set: lo que va adentro, por parte. Es lo que se congela en el pedido.",
+            items: {
+              type: "object",
+              properties: {
+                parteNombre: { type: "string", example: "Jabones" },
+                varianteId: { type: "integer" },
+                producto: { type: "string" },
+                variante: { type: "string" },
+                cantidadPorSet: { type: "integer", example: 2 },
+              },
+            },
+          },
         },
       },
       AvisoCotizacion: {
@@ -877,13 +919,15 @@ module.exports = {
               "PRODUCTO_INACTIVO",
               "CATEGORIA_INACTIVA",
               "SET_SIN_ELECCION",
+              "ELECCION_INVALIDA",
+              "COMPONENTE_NO_DISPONIBLE",
               "PROXIMAMENTE",
               "SIN_STOCK",
               "AJUSTADO_POR_STOCK",
               "AJUSTADO_POR_TOPE",
             ],
             description:
-              "Los siete primeros sacan el producto del carrito. Sin sesión de panel, VARIANTE_INEXISTENTE, PRODUCTO_INACTIVO, CATEGORIA_INACTIVA y SET_SIN_ELECCION llegan como VARIANTE_INACTIVA y sin nombre. SET_SIN_ELECCION: es un set y la línea no trae lo elegido (hasta H8-2, un set no se vende). Los dos ultimos reducen la cantidad: AJUSTADO_POR_STOCK es un limite fisico, AJUSTADO_POR_TOPE es comercial y conviene invitar a escribir por WhatsApp.",
+              "Los nueve primeros sacan el producto del carrito. Sin sesión de panel, VARIANTE_INEXISTENTE, PRODUCTO_INACTIVO, CATEGORIA_INACTIVA y SET_SIN_ELECCION llegan como VARIANTE_INACTIVA y sin nombre. Sets: SET_SIN_ELECCION, la línea de un set no trae lo elegido; ELECCION_INVALIDA, lo elegido no corresponde al set (o el set cambió: hay que volver a elegir), o una variante común trae elecciones; COMPONENTE_NO_DISPONIBLE, algo elegido no se vende hoy. SIN_STOCK y los ajustes miran, en un set, el stock de lo elegido. Los dos ultimos reducen la cantidad: AJUSTADO_POR_STOCK es un limite fisico, AJUSTADO_POR_TOPE es comercial y conviene invitar a escribir por WhatsApp.",
           },
           producto: { type: "string", description: "Nombre, para poder nombrarlo en el aviso." },
           pedida: { type: "integer", description: "Cantidad que habia en el carrito." },
@@ -982,6 +1026,7 @@ module.exports = {
               properties: {
                 varianteId: { type: "integer", minimum: 1 },
                 cantidad: { type: "integer", minimum: 1 },
+                elecciones: { $ref: "#/components/schemas/EleccionesSet" },
               },
             },
           },
@@ -1469,6 +1514,7 @@ module.exports = {
               properties: {
                 varianteId: { type: "integer", minimum: 1 },
                 cantidad: { type: "integer", minimum: 1 },
+                elecciones: { $ref: "#/components/schemas/EleccionesSet" },
               },
             },
           },
@@ -1542,6 +1588,7 @@ module.exports = {
               properties: {
                 varianteId: { type: "integer", minimum: 1 },
                 cantidad: { type: "integer", minimum: 1 },
+                elecciones: { $ref: "#/components/schemas/EleccionesSet" },
               },
             },
           },

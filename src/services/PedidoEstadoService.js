@@ -83,16 +83,48 @@ const PAGOS_CANCELABLES = Object.freeze(["pendiente", "rechazado"]);
 /**
  * @description Devuelve al stock las unidades de un pedido, en orden de variante,
  * igual que el checkout bloquea, para que dos transacciones no se traben.
+ *
+ * **Sets (H8-2, K1, C9):** decide con `esCombo`, congelado en el checkout, y no con
+ * la configuración actual del set (que pudo cambiar):
+ * - `esCombo` false: repone la variante del ítem, como siempre.
+ * - `esCombo` true: repone cada producto elegido (`cantidad × cantidadPorSet`) y
+ *   **nunca** la variante del set, que no se descontó.
+ * - `esCombo` true sin componentes, o un `esCombo` que no es booleano: el pedido
+ *   está corrupto. Corta con un error y la transacción vuelve atrás entera: el
+ *   estado no cambia y no se repone de más ni de menos.
+ *
+ * Un ítem cuya variante se borró (varianteId null) no repone nada, como siempre.
+ *
  * @param {Object} tx - Repositorio transaccional.
  * @param {number} pedidoId - Id del pedido.
  * @returns {Promise<void>}
+ * @throws {Error} PEDIDO_INCONSISTENTE si un ítem de set no tiene lo elegido.
  */
 const reponerStockDelPedido = async (tx, pedidoId) => {
-  const items = (await tx.listarItems(pedidoId))
-    .filter((i) => Number.isInteger(i.varianteId))
-    .sort((a, b) => a.varianteId - b.varianteId);
-  for (const item of items) {
-    await tx.reponerStock(item.varianteId, item.cantidad);
+  const aReponer = new Map();
+  /**
+   * @description Suma unidades a reponer de una variante.
+   * @param {*} varianteId - Variante (si no es un entero, se ignora).
+   * @param {number} cantidad - Unidades.
+   * @returns {void}
+   */
+  const sumar = (varianteId, cantidad) => {
+    if (!Number.isInteger(varianteId)) return;
+    aReponer.set(varianteId, (aReponer.get(varianteId) ?? 0) + cantidad);
+  };
+
+  for (const item of await tx.listarItems(pedidoId)) {
+    if (item.esCombo === false) {
+      sumar(item.varianteId, item.cantidad);
+    } else if (item.esCombo === true && (item.componentes ?? []).length > 0) {
+      for (const c of item.componentes) sumar(c.varianteId, item.cantidad * c.cantidadPorSet);
+    } else {
+      throw new Error("PEDIDO_INCONSISTENTE");
+    }
+  }
+
+  for (const [varianteId, cantidad] of [...aReponer].sort((a, b) => a[0] - b[0])) {
+    await tx.reponerStock(varianteId, cantidad);
   }
 };
 
@@ -1419,4 +1451,4 @@ class PedidoEstadoService {
   }
 }
 
-module.exports = { PedidoEstadoService, estaVencido, avisoVencido, PLAZO_AVISO_HORAS, AVANCES_PREPARACION, SEGUIMIENTO_VALIDO, sinPuntosFinales, };
+module.exports = { PedidoEstadoService, reponerStockDelPedido, estaVencido, avisoVencido, PLAZO_AVISO_HORAS, AVANCES_PREPARACION, SEGUIMIENTO_VALIDO, sinPuntosFinales, };

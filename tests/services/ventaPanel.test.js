@@ -275,3 +275,50 @@ describe("el carrito, compartido con la cotización", () => {
     expect(() => validarCarrito(normalizarCarrito(carrito))).toThrow("DATOS_INVALIDOS");
   });
 });
+
+describe("venta del panel con sets (H8-2)", () => {
+  const conSet = (elecciones, cantidad = 1) =>
+    datos({
+      items: [
+        { varianteId: 3, cantidad: 2 },
+        { varianteId: 40, cantidad, elecciones },
+      ],
+    });
+  const A = [{ parteId: 7, componentes: [12, 13] }];
+  const B = [{ parteId: 7, componentes: [12, 14] }];
+
+  test("lo elegido entra en la huella: otra elección es otra venta", () => {
+    expect(huellaDeVenta(normalizarVenta(conSet(A)))).not.toBe(
+      huellaDeVenta(normalizarVenta(conSet(B)))
+    );
+  });
+
+  test("la misma elección en otro orden da la misma huella", () => {
+    const otroOrden = [{ parteId: 7, componentes: [13, 12] }];
+    expect(huellaDeVenta(normalizarVenta(conSet(otroOrden)))).toBe(
+      huellaDeVenta(normalizarVenta(conSet(A)))
+    );
+  });
+
+  test("dos líneas del mismo set con elecciones distintas valen; con la misma, no (K6)", () => {
+    const dos = (e1, e2) =>
+      normalizarVenta(
+        datos({
+          items: [
+            { varianteId: 40, cantidad: 1, elecciones: e1 },
+            { varianteId: 40, cantidad: 1, elecciones: e2 },
+          ],
+        })
+      );
+    expect(() => validarVentaPanel(dos(A, B))).not.toThrow();
+    expect(() => validarVentaPanel(dos(A, [{ parteId: 7, componentes: [13, 12] }]))).toThrow(
+      "DATOS_INVALIDOS"
+    );
+  });
+
+  test("elecciones con forma inválida: DATOS_INVALIDOS al normalizar", () => {
+    expect(() => normalizarVenta(conSet([{ parteId: 7, componentes: ["12"] }]))).toThrow(
+      "DATOS_INVALIDOS"
+    );
+  });
+});

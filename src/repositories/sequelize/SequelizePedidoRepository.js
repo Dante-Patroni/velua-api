@@ -3,6 +3,7 @@ const { Op } = require("sequelize");
 const { PedidoRepository, PedidoTransaccion } = require("../PedidoRepository");
 const { ESTADOS_PAGO_VENCIBLES } = require("../../services/transicionesPedido");
 const { sqlCategoriaVisibleDeProducto, sqlEsSet, booleanoDeMysql } = require("./condiciones");
+const { leerPartesDeSets } = require("./partesDeSets");
 
 /**
  * @description Condición de "aviso vencido" para el filtro del panel. Es la misma
@@ -132,6 +133,17 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
   }
 
   /**
+   * @description Configuración de varios sets para venderlos (H8-2). Se llama
+   * después de bloquear las variantes: un cambio de configuración bloquea la misma
+   * fila del set y espera, así que se lee la configuración vigente.
+   * @param {number[]} ids - Variantes de los sets.
+   * @returns {Promise<Map<number, Array<Object>>>} Las partes de cada set.
+   */
+  buscarPartesDeSets(ids) {
+    return leerPartesDeSets(this.models.sequelize, ids, this.t);
+  }
+
+  /**
    * @description Busca una zona de envío activa.
    * @param {number} id - Id de la zona.
    * @returns {Promise<Object|null>} Zona cruda, o null.
@@ -210,12 +222,21 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
   }
 
   /**
-   * @description Crea los ítems del pedido.
-   * @param {Array<Object>} items - Ítems con su pedidoId.
+   * @description Crea los ítems del pedido. Un ítem de set (`esCombo: true`) se
+   * guarda con lo elegido, congelado (H8-2, K1), en la misma transacción.
+   * @param {Array<Object>} items - Ítems con su pedidoId; los de set, con `componentes`.
    * @returns {Promise<void>}
    */
   async crearItems(items) {
-    await this.models.PedidoItem.bulkCreate(items, { transaction: this.t });
+    for (const { componentes, ...item } of items) {
+      const creado = await this.models.PedidoItem.create(item, { transaction: this.t });
+      if (item.esCombo === true) {
+        await this.models.PedidoItemComponente.bulkCreate(
+          componentes.map((c) => ({ ...c, pedidoItemId: creado.id })),
+          { transaction: this.t }
+        );
+      }
+    }
   }
 
   /**
@@ -261,7 +282,15 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
   async listarItems(pedidoId) {
     const items = await this.models.PedidoItem.findAll({
       where: { pedidoId },
-      attributes: ["varianteId", "cantidad"],
+      attributes: ["id", "varianteId", "cantidad", "esCombo"],
+      include: [
+        {
+          model: this.models.PedidoItemComponente,
+          as: "componentes",
+          required: false,
+          attributes: ["varianteId", "cantidadPorSet"],
+        },
+      ],
       transaction: this.t,
     });
     return items.map((i) => i.toJSON());

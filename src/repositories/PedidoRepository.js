@@ -112,6 +112,15 @@ class PedidoTransaccion {
   }
 
   /**
+   * @description Configuración de varios sets para venderlos (H8-2).
+   * @param {number[]} _ids - Variantes de los sets.
+   * @returns {Promise<Map<number, Array<Object>>>} Las partes de cada set.
+   */
+  async buscarPartesDeSets(_ids) {
+    throw new Error("Metodo buscarPartesDeSets no implementado");
+  }
+
+  /**
    * @description Busca una zona de envío activa.
    * @param {number} _id - Id de la zona.
    * @returns {Promise<Object|null>} Zona, o null.
@@ -158,7 +167,8 @@ class PedidoTransaccion {
   }
 
   /**
-   * @description Crea los ítems del pedido.
+   * @description Crea los ítems del pedido. Un ítem de set trae `esCombo: true` y
+   * `componentes` (lo elegido, congelado: H8-2, K1).
    * @param {Array<Object>} _items - Ítems con su pedidoId.
    * @returns {Promise<void>}
    */
@@ -194,9 +204,11 @@ class PedidoTransaccion {
   }
 
   /**
-   * @description Lista los ítems de un pedido, con su variante y cantidad.
+   * @description Lista los ítems de un pedido, con su variante y cantidad, si es un
+   * set (`esCombo`) y lo elegido (`componentes`), para reponer el stock (K1).
    * @param {number} _pedidoId - Id del pedido.
-   * @returns {Promise<Array<{varianteId: number|null, cantidad: number}>>} Ítems.
+   * @returns {Promise<Array<{varianteId: number|null, cantidad: number, esCombo: boolean,
+   *   componentes: Array<{varianteId: number, cantidadPorSet: number}>}>>} Ítems.
    */
   async listarItems(_pedidoId) {
     throw new Error("Metodo listarItems no implementado");

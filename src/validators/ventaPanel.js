@@ -33,6 +33,12 @@ const reglasCarrito = [
     .withMessage(`La venta admite entre 1 y ${TOPE_ITEMS} productos`),
   body("items.*.varianteId").isInt({ min: 1 }).withMessage("Variante inválida").toInt(),
   body("items.*.cantidad").isInt({ min: 1 }).withMessage("Cantidad inválida").toInt(),
+  // Lo elegido en un set (H8-2): acá solo que sea una lista, para que llegue al
+  // servicio. La forma la valida normalizarElecciones, la misma para los tres canales.
+  body("items.*.elecciones")
+    .optional({ values: "null" })
+    .isArray({ min: 1 })
+    .withMessage("Lo elegido en un set va como lista"),
 
   body("entrega.metodo").isIn(ENTREGAS_PANEL).withMessage("Elegí envío, retiro o en mano"),
   body("entrega.zonaEnvioId")

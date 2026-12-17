@@ -48,7 +48,12 @@ const crearRepositorio = ({
     listarItems: jest.fn(async (pedidoId) =>
       estado.items
         .filter((i) => i.pedidoId === pedidoId)
-        .map(({ varianteId, cantidad }) => ({ varianteId, cantidad }))
+        .map(({ varianteId, cantidad, esCombo = false, componentes = [] }) => ({
+          varianteId,
+          cantidad,
+          esCombo,
+          componentes,
+        }))
     ),
     reponerStock: jest.fn(async (id, cantidad) => {
       estado.stock[id] = (estado.stock[id] ?? 0) + cantidad;
