@@ -33,6 +33,19 @@ describe("permisos", () => {
     }
   });
 
+  test("PR B: en el catálogo, el operador solo repone stock y desactiva", () => {
+    const operador = permisosDeRol("operador");
+
+    expect(operador).not.toContain(PERMISOS.CATALOGO_EDITAR);
+    expect(operador).toContain(PERMISOS.CATALOGO_STOCK);
+    expect(operador).toContain(PERMISOS.CATALOGO_DESACTIVAR);
+    expect(operador.filter((p) => p.startsWith("CATALOGO_")).sort()).toEqual([
+      "CATALOGO_DESACTIVAR",
+      "CATALOGO_STOCK",
+      "CATALOGO_VER",
+    ]);
+  });
+
   test("un rol que no existe no tiene permisos", () => {
     expect(permisosDeRol("cliente")).toEqual([]);
     expect(permisosDeRol(undefined)).toEqual([]);

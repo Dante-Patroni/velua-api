@@ -19,17 +19,18 @@ const PERMISO_POR_RUTA = {
   "PUT /admin/categorias/orden": "CATALOGO_EDITAR",
   "GET /admin/categorias/:id": "CATALOGO_VER",
   "PATCH /admin/categorias/:id": "CATALOGO_EDITAR",
-  "PATCH /admin/categorias/:id/estado": "CATALOGO_EDITAR",
+  "PATCH /admin/categorias/:id/estado": "CATALOGO_DESACTIVAR salvo solo activa: false",
   "POST /admin/categorias/:id/imagen": "CATALOGO_EDITAR",
   "DELETE /admin/categorias/:id/imagen": "CATALOGO_EDITAR",
   "GET /admin/productos": "CATALOGO_VER",
   "POST /admin/productos": "CATALOGO_EDITAR",
   "GET /admin/productos/:id": "CATALOGO_VER",
   "PATCH /admin/productos/:id": "CATALOGO_EDITAR",
-  "PATCH /admin/productos/:id/estado": "CATALOGO_EDITAR",
+  "PATCH /admin/productos/:id/estado": "CATALOGO_DESACTIVAR salvo solo activo: false",
   "POST /admin/productos/:id/variantes": "CATALOGO_EDITAR",
-  "PATCH /admin/productos/:id/variantes/:varianteId": "CATALOGO_EDITAR",
-  "PATCH /admin/productos/:id/variantes/:varianteId/estado": "CATALOGO_EDITAR",
+  "PATCH /admin/productos/:id/variantes/:varianteId": "CATALOGO_STOCK salvo solo stock",
+  "PATCH /admin/productos/:id/variantes/:varianteId/estado":
+    "CATALOGO_DESACTIVAR salvo solo activa: false",
   "DELETE /admin/productos/:id": "CATALOGO_BORRAR",
   "GET /admin/productos/:id/imagenes": "CATALOGO_VER",
   "POST /admin/productos/:id/imagenes": "CATALOGO_EDITAR",
@@ -89,12 +90,14 @@ describe("rutas de la API", () => {
   let todas;
   let authMiddleware;
   let permisoDe;
+  let excepcionDe;
   let fueraDelInventario;
 
   beforeAll(() => {
     const app = require("../../src/app");
     ({ authMiddleware } = require("../../src/middlewares/authMiddleware"));
     ({ permisoDe } = require("../../src/middlewares/crearProteger"));
+    ({ excepcionDe } = require("../../src/middlewares/excepcionOperador"));
 
     // Recorre el router real. app.router.stack no es API pública de Express: si
     // una versión nueva cambia su forma, el test de cantidad de abajo falla en
@@ -195,11 +198,30 @@ describe("rutas de la API", () => {
     }
   });
 
+  /**
+   * @description Permiso de una ruta del panel y, si la sigue una excepción del
+   * operador (PR B), su descripción: «CATALOGO_STOCK salvo solo stock». La excepción
+   * tiene que ir justo después del permiso, antes de validar.
+   * @param {Function[]} handlers - Middlewares de la ruta.
+   * @returns {string|null} El permiso, con la excepción si la hay.
+   */
+  const permisoConExcepcion = (handlers) => {
+    const excepcion = excepcionDe(handlers[2]);
+    return excepcion ? `${permisoDe(handlers[1])} ${excepcion}` : permisoDe(handlers[1]);
+  };
+
+  test("ninguna excepción del operador aparece fuera del tercer lugar", () => {
+    for (const { clave, handlers } of rutas) {
+      const fueraDeLugar = handlers.some((h, i) => i !== 2 && excepcionDe(h) !== null);
+      expect({ clave, fueraDeLugar }).toEqual({ clave, fueraDeLugar: false });
+    }
+  });
+
   test("todas las de /admin empiezan con la sesión y después el permiso esperado", () => {
     const encontradas = Object.fromEntries(
       rutas.map(({ clave, handlers }) => [
         clave,
-        handlers[0] === authMiddleware ? permisoDe(handlers[1]) : "SIN SESIÓN PRIMERO",
+        handlers[0] === authMiddleware ? permisoConExcepcion(handlers) : "SIN SESIÓN PRIMERO",
       ])
     );
 

@@ -5,6 +5,8 @@
 const PERMISOS = Object.freeze({
   CATALOGO_VER: "CATALOGO_VER",
   CATALOGO_EDITAR: "CATALOGO_EDITAR",
+  CATALOGO_STOCK: "CATALOGO_STOCK",
+  CATALOGO_DESACTIVAR: "CATALOGO_DESACTIVAR",
   PEDIDOS_VER: "PEDIDOS_VER",
   PEDIDOS_GESTIONAR: "PEDIDOS_GESTIONAR",
   PEDIDOS_CANCELAR: "PEDIDOS_CANCELAR",
@@ -22,6 +24,11 @@ const PERMISOS = Object.freeze({
  * decisión de la dueña. Coincide con la máquina de estados, donde solo el admin
  * puede cancelar un pedido o pasar un pago a devuelto.
  *
+ * En el catálogo, el operador **saca de la venta y repone stock**, nada más
+ * (PR B): no tiene CATALOGO_EDITAR, así que cualquier ruta nueva del catálogo nace
+ * cerrada para él. CATALOGO_STOCK y CATALOGO_DESACTIVAR solo valen con el cuerpo
+ * exacto (middlewares/excepcionOperador.js).
+ *
  * Las listas están congeladas: nadie puede sumarle un permiso a un rol en tiempo
  * de ejecución.
  */
@@ -29,7 +36,8 @@ const PERMISOS_POR_ROL = Object.freeze({
   admin: Object.freeze(Object.values(PERMISOS)),
   operador: Object.freeze([
     PERMISOS.CATALOGO_VER,
-    PERMISOS.CATALOGO_EDITAR,
+    PERMISOS.CATALOGO_STOCK,
+    PERMISOS.CATALOGO_DESACTIVAR,
     PERMISOS.PEDIDOS_VER,
     PERMISOS.PEDIDOS_GESTIONAR,
   ]),

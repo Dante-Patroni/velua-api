@@ -233,7 +233,9 @@ describe("AuthService", () => {
 
       expect(usuario.permisos).not.toContain("PAGOS_DEVOLVER");
       expect(usuario.permisos).not.toContain("USUARIOS_GESTIONAR");
-      expect(usuario.permisos).toContain("CATALOGO_EDITAR");
+      // PR B: en el catálogo solo repone stock y desactiva.
+      expect(usuario.permisos).not.toContain("CATALOGO_EDITAR");
+      expect(usuario.permisos).toContain("CATALOGO_STOCK");
     });
   });
 

@@ -6,6 +6,7 @@ const SequelizeCategoriaRepository = require("../repositories/sequelize/Sequeliz
 const CategoriaAdminService = require("../services/CategoriaAdminService");
 const CategoriaAdminController = require("../controllers/CategoriaAdminController");
 const { proteger } = require("../middlewares/proteger");
+const { salvoDesactivar } = require("../middlewares/excepcionOperador");
 const { manejarErroresValidacion } = require("../middlewares/validacion");
 const { PERMISOS } = require("../config/permisos");
 const CloudinaryStorage = require("../almacenamiento/CloudinaryStorage");
@@ -323,6 +324,11 @@ router.patch(
  *       cada uno siga activo. Si tiene hijas, tambien quedan ocultas, con sus
  *       productos. La respuesta incluye cantidadProductos y cantidadHijas, y el
  *       panel tiene que informarlo antes de confirmar.
+ *
+ *
+ *       Permisos: el admin activa y desactiva. El operador (CATALOGO_DESACTIVAR)
+ *       solo puede mandar `{ "activa": false }`, sin otras claves: activar o
+ *       cualquier otro cuerpo responde 403 SIN_PERMISO antes de validar.
  *     security:
  *       - cookieAuth: []
  *     parameters:
@@ -355,7 +361,8 @@ router.patch(
  */
 router.patch(
   "/admin/categorias/:id/estado",
-  proteger(PERMISOS.CATALOGO_EDITAR),
+  proteger(PERMISOS.CATALOGO_DESACTIVAR),
+  salvoDesactivar("activa"),
   validarEstado,
   controller.cambiarEstado
 );

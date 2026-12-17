@@ -6,6 +6,7 @@ const SequelizeProductoRepository = require("../repositories/sequelize/Sequelize
 const ProductoAdminService = require("../services/ProductoAdminService");
 const ProductoAdminController = require("../controllers/ProductoAdminController");
 const { proteger } = require("../middlewares/proteger");
+const { salvoSoloStock, salvoDesactivar } = require("../middlewares/excepcionOperador");
 const { manejarErroresValidacion } = require("../middlewares/validacion");
 const { PERMISOS } = require("../config/permisos");
 
@@ -344,6 +345,10 @@ router.patch(
  *   patch:
  *     tags: [Admin - Productos]
  *     summary: Publicar o despublicar un producto
+ *     description: >
+ *       Permisos: el admin publica y despublica. El operador (CATALOGO_DESACTIVAR)
+ *       solo puede mandar `{ "activo": false }`, sin otras claves: publicar o
+ *       cualquier otro cuerpo responde 403 SIN_PERMISO antes de validar.
  *     security:
  *       - cookieAuth: []
  *     parameters:
@@ -375,7 +380,8 @@ router.patch(
  */
 router.patch(
   "/admin/productos/:id/estado",
-  proteger(PERMISOS.CATALOGO_EDITAR),
+  proteger(PERMISOS.CATALOGO_DESACTIVAR),
+  salvoDesactivar("activo"),
   [
     validarId(),
     body("activo").isBoolean({ strict: true }).withMessage("Tiene que ser true o false"),
@@ -441,6 +447,11 @@ router.post(
  *       Si se cambia `precioAnterior` sin cambiar `precio`, se valida contra el
  *       precio que ya tiene la variante. Enviar `precioAnterior` en null quita la
  *       oferta.
+ *
+ *
+ *       Permisos: el admin edita todo. El operador (CATALOGO_STOCK) solo puede
+ *       mandar `stock`, solo: cualquier otro campo, aunque venga junto al stock,
+ *       responde 403 SIN_PERMISO antes de validar.
  *     security:
  *       - cookieAuth: []
  *     parameters:
@@ -478,7 +489,8 @@ router.post(
  */
 router.patch(
   "/admin/productos/:id/variantes/:varianteId",
-  proteger(PERMISOS.CATALOGO_EDITAR),
+  proteger(PERMISOS.CATALOGO_STOCK),
+  salvoSoloStock,
   [
     validarId(),
     validarVarianteId(),
@@ -500,6 +512,11 @@ router.patch(
  *     description: >
  *       Las variantes no se borran nunca: los pedidos historicos las
  *       referencian. Desactivada desaparece de la tienda sin perder el vinculo.
+ *
+ *
+ *       Permisos: el admin activa y desactiva. El operador (CATALOGO_DESACTIVAR)
+ *       solo puede mandar `{ "activa": false }`, sin otras claves: activar o
+ *       cualquier otro cuerpo responde 403 SIN_PERMISO antes de validar.
  *
  *
  *       No se puede desactivar la ultima variante activa: quedaria un producto
@@ -543,7 +560,8 @@ router.patch(
  */
 router.patch(
   "/admin/productos/:id/variantes/:varianteId/estado",
-  proteger(PERMISOS.CATALOGO_EDITAR),
+  proteger(PERMISOS.CATALOGO_DESACTIVAR),
+  salvoDesactivar("activa"),
   [
     validarId(),
     validarVarianteId(),
