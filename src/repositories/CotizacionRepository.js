@@ -22,6 +22,15 @@ class CotizacionRepository {
   }
 
   /**
+   * @description Configuración de varios sets para venderlos (H8-2).
+   * @param {number[]} _ids - Variantes de los sets.
+   * @returns {Promise<Map<number, Array<Object>>>} Las partes de cada set.
+   */
+  async buscarPartesDeSets(_ids) {
+    throw new Error("Metodo buscarPartesDeSets no implementado");
+  }
+
+  /**
    * @description Busca una zona de envío activa por id.
    * @param {number} _id - Id de la zona.
    * @returns {Promise<Object|null>} Zona con su costo, o null si no existe o está inactiva.

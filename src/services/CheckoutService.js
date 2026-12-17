@@ -197,6 +197,16 @@ class FuenteQueRecuerda {
   }
 
   /**
+   * @description Configuración de los sets, dentro de la transacción (después del
+   * bloqueo de las variantes).
+   * @param {number[]} ids - Variantes de los sets.
+   * @returns {Promise<Map<number, Array<Object>>>} Las partes de cada set.
+   */
+  buscarPartesDeSets(ids) {
+    return this.tx.buscarPartesDeSets(ids);
+  }
+
+  /**
    * @description Busca una zona de envío dentro de la transacción.
    * @param {number} id - Id de la zona.
    * @returns {Promise<Object|null>} Zona, o null.
@@ -526,9 +536,21 @@ class CheckoutService {
       throw new Error("TOTAL_CAMBIO");
     }
 
-    const lineas = [...cotizacion.items].sort((a, b) => a.varianteId - b.varianteId);
-    for (const linea of lineas) {
-      await tx.descontarStock(linea.varianteId, linea.cantidad);
+    // Qué se descuenta de cada variante, sumado en todo el carrito: un producto
+    // suelto descuenta lo suyo; un set descuenta lo elegido (unidades por set ×
+    // sets) y **nunca a sí mismo** (K8, C14). Siempre en el mismo orden, para no
+    // trabarse con otra compra.
+    const aDescontar = new Map();
+    for (const linea of cotizacion.items) {
+      const porUnidad = linea.componentes
+        ? linea.componentes.map((c) => [c.varianteId, c.cantidadPorSet])
+        : [[linea.varianteId, 1]];
+      for (const [id, unidades] of porUnidad) {
+        aDescontar.set(id, (aDescontar.get(id) ?? 0) + linea.cantidad * unidades);
+      }
+    }
+    for (const [id, cantidad] of [...aDescontar].sort((a, b) => a[0] - b[0])) {
+      await tx.descontarStock(id, cantidad);
     }
 
     const numero = await this.#numeroLibre(tx);
@@ -583,6 +605,20 @@ class CheckoutService {
         precioUnitario: i.precioUnitario,
         cantidad: i.cantidad,
         subtotal: i.subtotal,
+        // Congelado (K1): la reposición al cancelar decide con esto, no con la
+        // configuración del set, que puede cambiar después.
+        esCombo: Boolean(i.componentes),
+        ...(i.componentes
+          ? {
+              componentes: i.componentes.map((c) => ({
+                parteNombre: c.parteNombre,
+                varianteId: c.varianteId,
+                nombreProducto: c.producto,
+                nombreVariante: c.variante,
+                cantidadPorSet: c.cantidadPorSet,
+              })),
+            }
+          : {}),
       }))
     );
 

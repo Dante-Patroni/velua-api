@@ -154,6 +154,17 @@ describe("sqlEsSet: la regla única de «es un set» (H8)", () => {
     expect(Object.isFrozen(ALIAS_VARIANTE)).toBe(true);
   });
 
+  it("con bloquear: la subconsulta lee con FOR SHARE (adentro, que es lo que se bloquea)", () => {
+    expect(sqlEsSet("v", { bloquear: true })).toBe(
+      "EXISTS (SELECT 1 FROM combo_partes `cpe` WHERE `cpe`.`combo_variante_id` = `v`.`id` FOR SHARE)"
+    );
+    expect(sqlEsSet("v", { bloquear: false })).toBe(sqlEsSet("v"));
+  });
+
+  it.each([["true"], [1], [null]])("bloquear que no es booleano (%p): OPCION_INVALIDA", (valor) => {
+    expect(() => sqlEsSet("v", { bloquear: valor })).toThrow("OPCION_INVALIDA");
+  });
+
   it("ningún otro archivo de src deduce si algo es un set leyendo combo_partes", () => {
     const fs = require("fs");
     const path = require("path");
@@ -164,9 +175,9 @@ describe("sqlEsSet: la regla única de «es un set» (H8)", () => {
         if (e.isDirectory()) return archivos(ruta);
         return e.name.endsWith(".js") ? [path.relative(raiz, ruta)] : [];
       });
-    // La migración crea la tabla, el modelo la describe y el repositorio de la
-    // configuración la lee y la escribe. Nadie más la mira: para saber si algo es un
-    // set se usa sqlEsSet.
+    // La migración crea la tabla, el modelo la describe, el repositorio de la
+    // configuración la lee y la escribe, y partesDeSets la lee para vender (H8-2).
+    // Nadie más la mira: para saber si algo es un set se usa sqlEsSet.
     const conLaTabla = archivos(raiz).filter((f) =>
       fs.readFileSync(path.join(raiz, f), "utf8").includes("combo_partes")
     );
@@ -176,6 +187,7 @@ describe("sqlEsSet: la regla única de «es un set» (H8)", () => {
         path.join("migrations", "20261217000001-combos.js"),
         path.join("models", "comboParte.js"),
         path.join("repositories", "sequelize", "SequelizeComboRepository.js"),
+        path.join("repositories", "sequelize", "partesDeSets.js"),
         path.join("repositories", "sequelize", "condiciones.js"),
       ].sort()
     );

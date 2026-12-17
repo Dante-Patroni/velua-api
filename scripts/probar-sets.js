@@ -12,8 +12,9 @@
  * 4. **C12 con carrera:** dos guardados simultáneos que, juntos, armarían un set
  *    dentro de otro (A ofrece X, y X pasa a ser set). Con el bloqueo por fila de
  *    variante, siempre gana uno solo; nunca quedan los dos. Se repite varias veces.
- * 5. **Hasta H8-2 un set no se vende:** la cotización y el checkout leen `esSet`
- *    con la regla única, y el cotizador saca el set del carrito.
+ * 5. **Un set sin elegir no se vende:** la cotización y el checkout leen `esSet`
+ *    con la regla única, y el cotizador saca del carrito el set que llega sin
+ *    elecciones (la venta con elecciones la prueba probar-venta-sets.js).
  * 6. Un producto que está en la lista de un set no se borra (PRODUCTO_EN_SET), y la
  *    base lo impide igual (RESTRICT).
  * 7. Guardar sin partes: la variante deja de ser set y se registra la salida.
@@ -215,7 +216,7 @@ const USUARIO = 1;
       `✓ 4: en ${RONDAS_CARRERA} carreras ganó siempre uno solo (ofrecer ${ganoOfrecer}, convertir ${ganoConvertir}); nunca un set dentro de otro`
     );
 
-    // 5. Hasta H8-2 un set no se vende.
+    // 5. Un set sin elegir no se vende.
     await guardar(set, [{ nombre: "Jabones", cantidad: 2, opciones: [a.id, b.id] }]);
     const [deCotizacion] = await new SequelizeCotizacionRepository(db).buscarVariantes([set.id]);
     const deCheckout = await new SequelizePedidoRepository(db).transaccion(async (tx) => {
@@ -299,5 +300,5 @@ const USUARIO = 1;
   }
 
   if (fallo) fallar(fallo.message);
-  console.log("\nLa configuración de sets cumple C11 y C12, y un set no se vende hasta H8-2.");
+  console.log("\nLa configuración de sets cumple C11 y C12, y un set sin elegir no se vende.");
 })();

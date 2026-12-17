@@ -172,6 +172,9 @@ jobs:
       - name: Configuración de sets (H8-1) con MySQL real, incluida la carrera de un set dentro de otro
         run: node scripts/probar-sets.js
 
+      - name: Venta de sets (H8-2) con MySQL real, incluida la carrera entre sets y sueltos
+        run: node scripts/probar-venta-sets.js
+
       - name: Guarda del sql_mode con MySQL real
         run: node scripts/probar-sql-mode.js
 

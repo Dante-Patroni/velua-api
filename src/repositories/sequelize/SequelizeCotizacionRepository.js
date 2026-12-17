@@ -1,6 +1,7 @@
 const { Op, literal } = require("sequelize");
 const { sqlCategoriaVisibleDeProducto, sqlEsSet, booleanoDeMysql } = require("./condiciones");
 const CotizacionRepository = require("../CotizacionRepository");
+const { leerPartesDeSets } = require("./partesDeSets");
 
 /**
  * @description Implementación en Sequelize del repositorio de cotización.
@@ -86,6 +87,15 @@ class SequelizeCotizacionRepository extends CotizacionRepository {
           }
         : json;
     });
+  }
+
+  /**
+   * @description Configuración de varios sets para venderlos (H8-2).
+   * @param {number[]} ids - Variantes de los sets.
+   * @returns {Promise<Map<number, Array<Object>>>} Las partes de cada set.
+   */
+  buscarPartesDeSets(ids) {
+    return leerPartesDeSets(this.models.sequelize, ids);
   }
 
   /**
