@@ -53,7 +53,7 @@ const controller = new ComboAdminController(
  *           type: boolean
  *           description: >
  *             Informativo: cada parte tiene stock suficiente entre lo que se vende.
- *             Hasta H8-2 un set no se vende igual (SET_SIN_ELECCION).
+ *             Al vender, el cotizador vuelve a mirar el stock de lo elegido.
  *         partes:
  *           type: array
  *           items: { $ref: '#/components/schemas/ParteCombo' }

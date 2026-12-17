@@ -63,8 +63,9 @@ const controller = new EnvioPanelController(
  *               cajaMinimaGrande:
  *                 type: boolean
  *                 description: >
- *                   true si lleva un set: usa la caja grande. Solo puede agrandar la
- *                   caja, nunca achicarla. Se borra cuando exista H8.
+ *                   Usa la caja grande. Solo puede agrandar la caja, nunca achicarla.
+ *                   Un set ya va solo a la caja grande (el servidor sabe qué es un set):
+ *                   este campo queda hasta sacarlo junto con la pantalla del panel.
  *     responses:
  *       200:
  *         description: Cotización, o por qué no se pudo cotizar

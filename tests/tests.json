@@ -12006,9 +12006,371 @@
           ]
         }
       ]
+    },
+    {
+      "name": "Admin - Envios con sets (H8)",
+      "description": "Un set se cotiza siempre en la caja grande, sin que nadie lo marque: esSet sale de la base con la regla única (X4). Crea su propio set y lo borra al final; termina con la sesión de admin.",
+      "item": [
+        {
+          "name": "POST /auth/login (admin, envíos con sets)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"{{admin_email}}\",\"password\":\"{{admin_password}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/productos (un set de 800 g)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"categoriaId\": {{categoria_id}}, \"nombre\": \"Set para envío Newman {{$timestamp}}{{$randomInt}}\", \"variantes\": [{ \"nombre\": \"Set\", \"precio\": \"9000\", \"stock\": 0, \"pesoGramos\": 800 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const pr = pm.response.json();",
+                  "pm.collectionVariables.set('envset_producto_id', pr.id);",
+                  "pm.collectionVariables.set('envset_variante_id', pr.variantes[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/envios/cotizacion con la variante antes de ser set",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/envios/cotizacion",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "envios",
+                "cotizacion"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\":[{\"varianteId\":{{envset_variante_id}},\"cantidad\":1}],\"cp\":\"5800\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "El control: la misma variante, el mismo peso, antes de configurarla como set."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Sin ser set, caja chica', () => pm.expect(pm.response.json().paquete.caja).to.eql('chica'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT combo (ahora es set)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{envset_producto_id}}/variantes/{{envset_variante_id}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{envset_producto_id}}",
+                "variantes",
+                "{{envset_variante_id}}",
+                "combo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"partes\": [{\"nombre\": \"Jabones\", \"cantidad\": 2, \"opciones\": [{{ped_variante_id}}]}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Es set', () => pm.expect(pm.response.json().esSet).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/envios/cotizacion con el set, sin marcar la caja",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/envios/cotizacion",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "envios",
+                "cotizacion"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\":[{\"varianteId\":{{envset_variante_id}},\"cantidad\":1}],\"cp\":\"5800\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Un set va a la caja grande sin cajaMinimaGrande', () => pm.expect(pm.response.json().paquete.caja).to.eql('grande'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/envios/cotizacion con esSet en el cuerpo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/envios/cotizacion",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "envios",
+                "cotizacion"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\":[{\"varianteId\":{{envset_variante_id}},\"cantidad\":1,\"esSet\":false}],\"cp\":\"5800\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Si es un set lo decide la base, nunca el navegador."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('DATOS_INVALIDOS', () => pm.expect(pm.response.json().error).to.eql('DATOS_INVALIDOS'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT combo sin partes (deja de ser set)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{envset_producto_id}}/variantes/{{envset_variante_id}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{envset_producto_id}}",
+                "variantes",
+                "{{envset_variante_id}}",
+                "combo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"partes\": []}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE el set",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{envset_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{envset_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "variable": [
+    {
+      "key": "envset_producto_id",
+      "value": ""
+    },
+    {
+      "key": "envset_variante_id",
+      "value": ""
+    },
     {
       "key": "sv_a_producto_id",
       "value": ""

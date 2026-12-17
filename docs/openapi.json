@@ -3059,7 +3059,7 @@
           },
           "disponible": {
             "type": "boolean",
-            "description": "Informativo: cada parte tiene stock suficiente entre lo que se vende. Hasta H8-2 un set no se vende igual (SET_SIN_ELECCION).\n"
+            "description": "Informativo: cada parte tiene stock suficiente entre lo que se vende. Al vender, el cotizador vuelve a mirar el stock de lo elegido.\n"
           },
           "partes": {
             "type": "array",
@@ -5859,7 +5859,7 @@
                   },
                   "cajaMinimaGrande": {
                     "type": "boolean",
-                    "description": "true si lleva un set: usa la caja grande. Solo puede agrandar la caja, nunca achicarla. Se borra cuando exista H8.\n"
+                    "description": "Usa la caja grande. Solo puede agrandar la caja, nunca achicarla. Un set ya va solo a la caja grande (el servidor sabe qué es un set): este campo queda hasta sacarlo junto con la pantalla del panel.\n"
                   }
                 }
               }

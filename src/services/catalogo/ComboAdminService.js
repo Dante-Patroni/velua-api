@@ -9,7 +9,8 @@ const { filasDeSet } = require("./registroCambios");
  * configuración entera, así que los ids de las partes cambian en cada guardado: una
  * elección vieja (H8-2) referencia una parte que ya no existe y se rechaza.
  *
- * Hasta H8-2, un set no se vende (el cotizador responde SET_SIN_ELECCION).
+ * Un set se vende con lo elegido (H8-2); sin elecciones, el cotizador responde
+ * SET_SIN_ELECCION.
  */
 
 /**
@@ -81,7 +82,7 @@ class ComboAdminService {
     return {
       varianteId,
       esSet,
-      // Informativo para el panel: hasta H8-2 un set no se vende igual.
+      // Informativo para el panel: el cotizador vuelve a mirar el stock de lo elegido.
       disponible: esSet && !avisos.some((a) => a.codigo === "PARTE_SIN_STOCK_SUFICIENTE"),
       partes: partesRespuesta,
       ofrecidaPor: ofrecidaPor.map(resumen),

@@ -12,6 +12,7 @@ const variante = (id, cambios = {}) => ({
   nombre: `Variante ${id}`,
   pesoGramos: 100,
   activa: true,
+  esSet: false,
   producto: `Producto ${id}`,
   productoActivo: true,
   categoriaVisible: true,
@@ -101,6 +102,53 @@ describe("CotizacionCorreoService", () => {
 
     // 1800 g + 40 g de la caja chica.
     expect(cliente.cotizar.mock.calls[0][0].paquete.peso).toBe(1840);
+  });
+
+  describe("sets (H8: esSet al #124, X4)", () => {
+    it("un set va a la caja grande sin que nadie lo marque", async () => {
+      const { servicio, cliente } = armar([variante(1, { esSet: true, pesoGramos: 800 })]);
+
+      const r = await servicio.cotizar({ items: [{ varianteId: 1, cantidad: 1 }], cp: "1704" });
+
+      expect(r.paquete.caja).toBe("grande");
+      expect(cliente.cotizar.mock.calls[0][0].paquete).toMatchObject({
+        alto: 9,
+        ancho: 20,
+        largo: 20,
+      });
+    });
+
+    it("un set con jabones sueltos también va a la grande", async () => {
+      const { servicio } = armar([variante(1, { esSet: true, pesoGramos: 800 }), variante(2)]);
+
+      const r = await servicio.cotizar({
+        items: [
+          { varianteId: 1, cantidad: 1 },
+          { varianteId: 2, cantidad: 2 },
+        ],
+        cp: "1704",
+      });
+
+      expect(r.paquete.caja).toBe("grande");
+    });
+
+    it.each([[undefined], [1], ["true"], [null]])(
+      "esSet que no es booleano (%p): DATOS_DE_VENTA_INCOMPLETOS, sin llamar al Correo",
+      async (valor) => {
+        const { servicio, cliente } = armar([variante(1), variante(2, { esSet: valor })]);
+
+        await expect(
+          servicio.cotizar({
+            items: [
+              { varianteId: 1, cantidad: 1 },
+              { varianteId: 2, cantidad: 1 },
+            ],
+            cp: "1704",
+          })
+        ).rejects.toThrow("DATOS_DE_VENTA_INCOMPLETOS");
+        expect(cliente.cotizar).not.toHaveBeenCalled();
+      }
+    );
   });
 
   describe("cajaMinimaGrande (X4)", () => {

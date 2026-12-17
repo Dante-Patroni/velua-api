@@ -15,8 +15,12 @@ const { TOPE_ITEMS } = require("../cotizador");
  * Lo que garantiza:
  * - El peso sale de la base y la caja la calcula `calcularPaquete` (X2): del navegador
  *   solo llegan las variantes, las cantidades, el CP y `cajaMinimaGrande`.
- * - `cajaMinimaGrande` solo puede **subir** a la caja grande, nunca bajar (X4): hasta
- *   H8 no existe `esSet`, y un set cotizado en la caja chica declara menos.
+ * - Un set va siempre en la caja grande: `esSet` sale de la base, con la regla
+ *   única (H8). Si no llegó como booleano, corta con DATOS_DE_VENTA_INCOMPLETOS (500)
+ *   antes de llamar al Correo: un set en la caja chica declara menos (X4).
+ * - `cajaMinimaGrande` solo puede **subir** a la caja grande, nunca bajar (X4). Nació
+ *   para los sets antes de H8; con `esSet` ya no hace falta para eso, y queda hasta
+ *   sacarlo junto con la pantalla del panel (velua-web #72).
  * - Sin peso cargado, o si el pedido no entra en una caja, no llama al Correo (X3).
  * - Una variante inactiva o de categoría apagada se cotiza igual, con un aviso (X6).
  * - Nunca un precio supuesto: si el Correo no cotiza, `disponible: false` y el motivo
@@ -82,7 +86,8 @@ class CotizacionCorreoService {
    * @param {string} datos.cp - CP de destino, 4 dígitos.
    * @param {boolean} [datos.cajaMinimaGrande] - true si lleva un set: usa la caja grande.
    * @returns {Promise<Object>} `{ disponible, motivo, paquete, tarifas, validoHasta, avisos }`.
-   * @throws {Error} DATOS_INVALIDOS si los ítems se repiten o una variante no existe.
+   * @throws {Error} DATOS_INVALIDOS si los ítems se repiten o una variante no existe;
+   *   DATOS_DE_VENTA_INCOMPLETOS si no se sabe si una variante es un set.
    */
   async cotizar({ items, cp, cajaMinimaGrande = false }) {
     if (!Array.isArray(items) || items.length === 0 || items.length > TOPE_ITEMS) {
@@ -103,6 +108,12 @@ class CotizacionCorreoService {
       throw datosInvalidos({ items: "Hay productos que no existen" });
     }
 
+    // Falla cerrado, antes de cualquier otra cosa: sin saber si es un set no se
+    // puede elegir la caja, y la opción barata (caja chica) declara menos.
+    if (ids.some((id) => typeof variantes.get(id).esSet !== "boolean")) {
+      throw new Error("DATOS_DE_VENTA_INCOMPLETOS");
+    }
+
     const avisos = [];
     for (const id of ids) {
       const v = variantes.get(id);
@@ -118,7 +129,7 @@ class CotizacionCorreoService {
       items.map((i) => ({
         cantidad: i.cantidad,
         pesoGramos: variantes.get(i.varianteId).pesoGramos,
-        esSet: false,
+        esSet: variantes.get(i.varianteId).esSet,
       })),
       // Solo sube: con la marca, la única caja posible es la última (la más grande).
       cajaMinimaGrande ? { orden: ORDEN_CAJAS.slice(-1) } : undefined
