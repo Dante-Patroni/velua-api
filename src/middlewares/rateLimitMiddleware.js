@@ -128,8 +128,24 @@ const limitadorCambioContrasena = rateLimit({
   handler: handlerLimiteSuperado,
 });
 
+/**
+ * @description Cotizar un envío con el Correo desde el panel (E1a): 30 cada 15 minutos
+ * por usuario, no por IP. A unos 10 envíos por día sobra; frena un bucle del front o
+ * una sesión de admin robada que use la cuenta de MiCorreo de la dueña. Va después de
+ * la sesión. El tope global por IP es para el checkout público (E1b).
+ */
+const limitadorCotizacionEnvio = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: process.env.NODE_ENV === "production" ? 30 : 1000,
+  keyGenerator: clavePorUsuaria,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: handlerLimiteSuperado,
+});
+
 module.exports = {
   handlerLimiteSuperado,
+  limitadorCotizacionEnvio,
   limitadorLogin,
   limitadorGlobal,
   limitadorPedidos,

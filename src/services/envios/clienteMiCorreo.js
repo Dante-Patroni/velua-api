@@ -401,10 +401,11 @@ class ClienteMiCorreo {
   }
 
   /**
-   * @description Pide un token nuevo con Basic Auth.
+   * @description Pide un token nuevo con Basic Auth. Privado: el corte está en
+   * `tokenVigente`, y una segunda puerta pública lo podría saltear (revisión del #133).
    * @returns {Promise<{ok: true, valor: string}|{ok: false, codigo: string}>} El token, o el error.
    */
-  async pedirToken() {
+  async #pedirToken() {
     const resultado = await this.llamar(RUTAS.token, {
       method: "POST",
       headers: { Authorization: this.#basico },
@@ -442,7 +443,7 @@ class ClienteMiCorreo {
       return Promise.resolve({ ok: true, valor: this.#token.valor });
     }
     if (!this.#tokenEnCurso) {
-      this.#tokenEnCurso = this.pedirToken().finally(() => {
+      this.#tokenEnCurso = this.#pedirToken().finally(() => {
         this.#tokenEnCurso = null;
       });
     }
