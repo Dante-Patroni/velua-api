@@ -154,6 +154,17 @@ describe("sqlEsSet: la regla única de «es un set» (H8)", () => {
     expect(Object.isFrozen(ALIAS_VARIANTE)).toBe(true);
   });
 
+  it("con bloquear: la subconsulta lee con FOR SHARE (adentro, que es lo que se bloquea)", () => {
+    expect(sqlEsSet("v", { bloquear: true })).toBe(
+      "EXISTS (SELECT 1 FROM combo_partes `cpe` WHERE `cpe`.`combo_variante_id` = `v`.`id` FOR SHARE)"
+    );
+    expect(sqlEsSet("v", { bloquear: false })).toBe(sqlEsSet("v"));
+  });
+
+  it.each([["true"], [1], [null]])("bloquear que no es booleano (%p): OPCION_INVALIDA", (valor) => {
+    expect(() => sqlEsSet("v", { bloquear: valor })).toThrow("OPCION_INVALIDA");
+  });
+
   it("ningún otro archivo de src deduce si algo es un set leyendo combo_partes", () => {
     const fs = require("fs");
     const path = require("path");

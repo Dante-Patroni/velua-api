@@ -216,8 +216,11 @@ class Cotizador {
     const variantes = await this.repositorio.buscarVariantes(ids);
     const porId = new Map(variantes.map((v) => [v.id, v]));
 
-    // La configuración de los sets, leída después del bloqueo en el checkout: un
-    // cambio de configuración bloquea la misma fila del set y espera.
+    // La configuración de los sets, después de las variantes. En el checkout, que
+    // venga después del bloqueo no alcanza: en REPEATABLE READ una lectura común ve
+    // la foto de la transacción, que puede ser anterior al bloqueo (el cupo de
+    // transferencia lee antes). Por eso el repositorio del checkout la lee con FOR
+    // SHARE, que ve el último commit (revisión del #137).
     // Solo los sets con algo elegido: uno sin elecciones sale con SET_SIN_ELECCION.
     const sets = normalizados
       .filter((i) => i.elecciones !== null)
@@ -278,7 +281,7 @@ class Cotizador {
     );
 
     return {
-        items: lineas.map((l) => ({
+      items: lineas.map((l) => ({
         varianteId: l.varianteId,
         productoNombre: l.productoNombre,
         productoSlug: l.productoSlug,
@@ -432,9 +435,18 @@ class Cotizador {
       let porUnidad;
       let componentes = null;
       if (esSet) {
-        const armado = this.#armarSet(variante, elecciones, partesPorSet.get(varianteId), porId, hoy);
+        const armado = this.#armarSet(
+          variante,
+          elecciones,
+          partesPorSet.get(varianteId),
+          porId,
+          hoy
+        );
         if (armado.motivo) {
-          avisos.push({ varianteId, motivo: armado.motivo, producto: nombre });
+          // Sin sesión, «está en la lista pero no se vende» y «no está en la lista»
+          // dan lo mismo: el público no distingue qué hay oculto (revisión del #137).
+          const motivo = detalleInterno ? armado.motivo : AVISOS.ELECCION_INVALIDA;
+          avisos.push({ varianteId, motivo, producto: nombre });
           continue;
         }
         porUnidad = armado.porUnidad;
@@ -600,6 +612,9 @@ class Cotizador {
         if (typeof componente.esSet !== "boolean") {
           throw new Error("DATOS_DE_VENTA_INCOMPLETOS");
         }
+        // Un set adentro de un set no se vende (C12), y así el set tampoco puede
+        // descontarse a sí mismo (K8) aunque alguien lo pusiera en su propia lista:
+        // el set es un set. Es el único control de eso; lo fija un test.
         if (componente.esSet) return { motivo: AVISOS.COMPONENTE_NO_DISPONIBLE };
         const desde = componente.producto.disponibleDesde;
         if (desde === undefined) throw new Error("DATOS_DE_VENTA_INCOMPLETOS");
@@ -617,8 +632,6 @@ class Cotizador {
         });
       }
     }
-    // El set nunca se descuenta a sí mismo (K8), aunque alguien lo pusiera como opción.
-    porUnidad.delete(set.id);
     return { porUnidad, componentes };
   }
 

@@ -1171,9 +1171,23 @@ describe("los repositorios traen esSet con la regla única (H8-1)", () => {
     "%s usa sqlEsSet y convierte con booleanoDeMysql (falla cerrado)",
     (archivo) => {
       const fuente = leer(archivo);
-      expect(fuente).toMatch(/sqlEsSet\("(Variante|v)"\)/);
+      expect(fuente).toMatch(/sqlEsSet\("(Variante|v)"(, \{ bloquear: true \})?\)/);
       expect(fuente).toMatch(/booleanoDeMysql\([a-z.]*esSet\)/);
       expect(fuente).not.toMatch(/esSet === 1/);
     }
   );
+
+  // Revisión del #137: en REPEATABLE READ, una lectura común del checkout ve la foto
+  // de la transacción, que puede ser anterior al FOR UPDATE de las variantes (el cupo
+  // de transferencia lee antes). El checkout lee esSet y las partes con FOR SHARE.
+  // La prueba de comportamiento es scripts/probar-venta-sets.js, pasos 8 y 9.
+  it("el checkout lee esSet y las partes de los sets con bloqueo; la cotización, sin", () => {
+    const pedido = leer("SequelizePedidoRepository.js");
+    expect(pedido).toMatch(/sqlEsSet\("v", \{ bloquear: true \}\)/);
+    expect(pedido).not.toMatch(/sqlEsSet\("v"\)/);
+    expect(pedido).toMatch(/leerPartesDeSets\([^)]*bloquear: true/);
+
+    const cotizacion = leer("SequelizeCotizacionRepository.js");
+    expect(cotizacion).not.toMatch(/bloquear/);
+  });
 });

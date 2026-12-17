@@ -67,11 +67,14 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
    * apaga el producto o la categoría mientras alguien paga, ese pedido puede salir.
    * Es la misma ventana que ya existía con el producto.
    *
-   * `esSet` (H8) también se lee aparte y sin bloqueo, con la regla única
-   * `sqlEsSet`: meterlo en la lectura con FOR UPDATE bloquearía también las filas de
-   * las partes del set, y podría trabarse con la configuración de un set. **Misma
-   * ventana declarada:** si la dueña convierte una variante en set mientras alguien
-   * la paga, ese pedido puede salir como un producto común.
+   * `esSet` (H8) se lee aparte, con la regla única `sqlEsSet` y **con `FOR SHARE`**
+   * (revisión del #137). Una lectura común vería la foto de la primera lectura común
+   * de la transacción, que en el checkout por transferencia es el conteo del cupo,
+   * anterior a este bloqueo: una variante que se convirtió en set mientras el
+   * checkout esperaba se vendería como un producto común. Se lee después del FOR
+   * UPDATE de las variantes, igual que la configuración de sets bloquea primero la
+   * variante y después escribe las partes: el orden es el mismo, no hay bloqueo
+   * mutuo (lo prueba scripts/probar-venta-sets.js, pasos 7 y 9).
    *
    * @param {number[]} ids - Ids de las variantes.
    * @returns {Promise<Array<Object>>} Variantes bloqueadas, con su producto.
@@ -109,7 +112,9 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
     const productoPorId = new Map(productos.map((p) => [p.id, p]));
 
     const sets = await sequelize.query(
-      `SELECT v.id, ${sqlEsSet("v")} AS esSet FROM variantes v WHERE v.id IN (:ids)`,
+      `SELECT v.id, ${sqlEsSet("v", { bloquear: true })} AS esSet
+         FROM variantes v
+        WHERE v.id IN (:ids)`,
       { ...SELECT, replacements: { ids: variantes.map((v) => v.id) } }
     );
     // Solo 1 o 0 valen: cualquier otro valor, o una variante que no vino en esta
@@ -134,13 +139,14 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
 
   /**
    * @description Configuración de varios sets para venderlos (H8-2). Se llama
-   * después de bloquear las variantes: un cambio de configuración bloquea la misma
-   * fila del set y espera, así que se lee la configuración vigente.
+   * después de bloquear las variantes (un cambio de configuración bloquea la misma
+   * fila del set y espera), y se lee con FOR SHARE: así ve el último commit y no la
+   * foto de la transacción (ver leerPartesDeSets).
    * @param {number[]} ids - Variantes de los sets.
    * @returns {Promise<Map<number, Array<Object>>>} Las partes de cada set.
    */
   buscarPartesDeSets(ids) {
-    return leerPartesDeSets(this.models.sequelize, ids, this.t);
+    return leerPartesDeSets(this.models.sequelize, ids, { transaction: this.t, bloquear: true });
   }
 
   /**

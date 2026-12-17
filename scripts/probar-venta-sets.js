@@ -13,6 +13,14 @@
  * 7. **Carrera (C7):** 8 compras simultáneas de sets y sueltos que comparten un
  *    producto con poco stock: nunca se vende de más, el stock no queda negativo y no
  *    hay deadlocks (todas bloquean en orden de variante).
+ * 8. **Lista vieja (revisión del #137):** la dueña saca una opción mientras un
+ *    checkout por transferencia espera el bloqueo del set: el checkout ve la lista
+ *    nueva y no vende la opción que ya no está.
+ * 9. **Set nuevo (revisión del #137):** la dueña convierte una variante en set
+ *    mientras alguien la paga como producto común: no se vende como común.
+ *
+ * 8 y 9 fallan si el checkout lee esSet o las partes sin FOR SHARE: en REPEATABLE
+ * READ, el conteo del cupo de transferencia fija la foto antes del bloqueo.
  *
  * Crea sus propias filas y las borra al terminar.
  *
@@ -317,6 +325,116 @@ const errorDe = async (fn) => {
     console.log(
       `✓ 7: 8 compras simultáneas, ${resultados.filter((e) => e === null).length} vendidas (${vendidos} de 3 unidades de A); sin sobreventa ni deadlocks`
     );
+
+    // 8 y 9. La lectura de la configuración tiene que estar al día después de esperar
+    // el bloqueo (revisión del #137). En el checkout por transferencia, el conteo del
+    // cupo es la primera lectura común: en REPEATABLE READ fija la foto **antes** del
+    // FOR UPDATE de las variantes. Una configuración que cambia mientras el checkout
+    // espera no aparece en esa foto; solo una lectura bloqueante ve el último commit.
+    const checkoutTransferencia = new CheckoutService(
+      repositorio,
+      { ...CONFIG, transferenciaHabilitada: true, transferenciaPendientesMax: 1000 },
+      () => new Date(),
+      null,
+      silencio
+    );
+    /**
+     * @description Un checkout por transferencia que espera el bloqueo de `bloqueada`
+     * mientras otra transacción hace `cambio` y confirma.
+     * @param {Object} bloqueada - La variante que bloquea la otra transacción.
+     * @param {Array<Object>} items - Carrito.
+     * @param {string} etiqueta - Para distinguir a la compradora.
+     * @param {(t: Object) => Promise<void>} cambio - Lo que hace la otra transacción.
+     * @returns {Promise<string|null>} El error del checkout, o null si vendió.
+     */
+    const comprarMientrasCambia = async (bloqueada, items, etiqueta, cambio) => {
+      // El total se cotiza antes, fuera de la carrera.
+      const { totales } = await cotizador.cotizar({ items, medioPago: "transferencia" });
+      const otra = await db.sequelize.transaction();
+      await db.sequelize.query("SELECT id FROM variantes WHERE id = :id FOR UPDATE", {
+        transaction: otra,
+        replacements: { id: bloqueada.id },
+      });
+      const compra = errorDe(async () => {
+        const pedido = await checkoutTransferencia.crearPedido({
+          items,
+          cliente: {
+            nombre: `Prueba ${etiqueta}`,
+            email: `sets-${etiqueta}@ejemplo.test`,
+            telefono: "358 400-0000",
+          },
+          entrega: { metodo: "retiro" },
+          medioPago: "transferencia",
+          totalEsperado: totales.total,
+        });
+        const [{ id }] = await db.sequelize.query("SELECT id FROM pedidos WHERE numero = :n", {
+          type: db.sequelize.QueryTypes.SELECT,
+          replacements: { n: pedido.numero },
+        });
+        pedidos.push(id);
+      });
+      // El checkout ya tomó el cupo, contó (fijó la foto) y espera la variante.
+      await new Promise((r) => setTimeout(r, 700));
+      await cambio(otra);
+      await otra.commit();
+      return compra;
+    };
+
+    // 8. La dueña saca B de la lista mientras alguien paga un set con B.
+    await configurar([a.id, b.id]);
+    const [jab3, ext3] = (await combos.obtener(set.productoId, set.id)).partes;
+    await a.update({ stock: 10 });
+    const antesB8 = await stock(b);
+    const error8 = await comprarMientrasCambia(
+      set,
+      [
+        {
+          varianteId: set.id,
+          cantidad: 1,
+          elecciones: [
+            { parteId: jab3.id, componentes: [b.id, b.id] },
+            { parteId: ext3.id, componentes: [c.id] },
+          ],
+        },
+      ],
+      "lista-vieja",
+      (otra) =>
+        db.sequelize.query(
+          "DELETE FROM combo_opciones WHERE parte_id = :parte AND componente_variante_id = :b",
+          { transaction: otra, replacements: { parte: jab3.id, b: b.id } }
+        )
+    );
+    exigir(
+      error8 !== null && (await stock(b)) === antesB8,
+      `8: vendió B con la lista vieja (error ${error8}, B ${antesB8} → ${await stock(b)})`
+    );
+    console.log(
+      `✓ 8: sacar una opción mientras alguien paga: el checkout ve la lista nueva (${error8})`
+    );
+
+    // 9. La dueña convierte D en set mientras alguien lo paga como producto común.
+    const d = await crear("D", { stock: 10 });
+    const error9 = await comprarMientrasCambia(
+      d,
+      [{ varianteId: d.id, cantidad: 1 }],
+      "set-nuevo",
+      async (otra) => {
+        await db.sequelize.query(
+          "INSERT INTO combo_partes (combo_variante_id, nombre, cantidad, orden) VALUES (:d, 'Jabones', 1, 1)",
+          { transaction: otra, replacements: { d: d.id } }
+        );
+        await db.sequelize.query(
+          `INSERT INTO combo_opciones (parte_id, componente_variante_id)
+             SELECT id, :a FROM combo_partes WHERE combo_variante_id = :d`,
+          { transaction: otra, replacements: { a: a.id, d: d.id } }
+        );
+      }
+    );
+    exigir(
+      error9 !== null && (await stock(d)) === 10,
+      `9: vendió como común una variante que ya es set (error ${error9}, D ${await stock(d)})`
+    );
+    console.log(`✓ 9: convertir en set mientras alguien paga: no se vende como común (${error9})`);
   } catch (error) {
     fallo = error;
   } finally {

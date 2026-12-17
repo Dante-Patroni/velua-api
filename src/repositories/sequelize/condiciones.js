@@ -122,17 +122,30 @@ const sqlCategoriaVisibleDeProducto = (aliasProducto) => {
  * regla: el cotizador, el checkout, el catálogo y la configuración de sets la
  * usan, y ningún otro código deduce si algo es un set por su cuenta.
  *
- * El repositorio la convierte con `=== 1`, y el cotizador exige un booleano.
+ * El repositorio la convierte con `booleanoDeMysql`, y el cotizador exige un booleano.
+ *
+ * **`bloquear`, en el checkout:** la subconsulta lee con `FOR SHARE`. En REPEATABLE
+ * READ, una lectura común ve la foto de la primera lectura común de la transacción,
+ * aunque llegue después de un `FOR UPDATE`: si la variante se convirtió en set
+ * mientras el checkout esperaba el bloqueo, la foto no lo muestra. Una lectura
+ * bloqueante lee el último commit (revisión del #137). El `FOR SHARE` va en la
+ * subconsulta porque el de la consulta de afuera no bloquea las tablas de adentro.
  *
  * @param {string} aliasVariante - Alias de la tabla de variantes en la consulta.
+ * @param {Object} [opciones] - Cómo leer.
+ * @param {boolean} [opciones.bloquear=false] - Leer con FOR SHARE (solo dentro de
+ *   una transacción).
  * @returns {string} Expresión SQL.
- * @throws {Error} ALIAS_NO_PERMITIDO si el alias no está en la lista.
+ * @throws {Error} ALIAS_NO_PERMITIDO si el alias no está en la lista, u
+ *   OPCION_INVALIDA si `bloquear` no es un booleano.
  */
-const sqlEsSet = (aliasVariante) => {
+const sqlEsSet = (aliasVariante, { bloquear = false } = {}) => {
   exigirAlias(aliasVariante, ALIAS_VARIANTE);
+  if (typeof bloquear !== "boolean") throw new Error("OPCION_INVALIDA");
   return (
     "EXISTS (SELECT 1 FROM combo_partes `cpe` " +
-    `WHERE \`cpe\`.\`combo_variante_id\` = \`${aliasVariante}\`.\`id\`)`
+    `WHERE \`cpe\`.\`combo_variante_id\` = \`${aliasVariante}\`.\`id\`` +
+    `${bloquear ? " FOR SHARE" : ""})`
   );
 };
 

@@ -198,6 +198,14 @@ describe("Cotizador con sets: lo elegido tiene que ser lo que el set permite", (
       ],
     ],
     [
+      "C4: todas las partes y además una de otro set (revisión del #137)",
+      [
+        { parteId: 7, componentes: [12, 13] },
+        { parteId: 8, componentes: [15] },
+        { parteId: 9, componentes: [15] },
+      ],
+    ],
+    [
       "C1: el set mismo como elegido",
       [
         { parteId: 7, componentes: [12, 40] },
@@ -267,6 +275,54 @@ describe("Cotizador con sets: lo elegido se tiene que poder vender (C6, C12)", (
     expect(r.avisos).toEqual([
       { varianteId: SET, motivo: AVISOS.COMPONENTE_NO_DISPONIBLE, producto: "Navidad" },
     ]);
+  });
+
+  it("K8: un set en su propia lista no se vende ni se descuenta a sí mismo (revisión del #137)", async () => {
+    // La configuración lo impide (H8-1); acá el repositorio falso lo trae igual.
+    const consigo = new Map([
+      [
+        SET,
+        [
+          { id: 7, nombre: "Jabones", cantidad: 2, opciones: new Set([12, SET]) },
+          { id: 8, nombre: "Extra", cantidad: 1, opciones: new Set([15]) },
+        ],
+      ],
+    ]);
+    const elecciones = [
+      { parteId: 7, componentes: [12, SET] },
+      { parteId: 8, componentes: [15] },
+    ];
+    const r = await cotizar([lineaSet({ elecciones }), { varianteId: 99, cantidad: 1 }], {
+      partes: consigo,
+    }).promesa;
+    expect(r.items.map((i) => i.varianteId)).toEqual([99]);
+    expect(r.avisos).toEqual([
+      { varianteId: SET, motivo: AVISOS.COMPONENTE_NO_DISPONIBLE, producto: "Navidad" },
+    ]);
+  });
+
+  it("sin sesión, un elegido que no se vende da ELECCION_INVALIDA: no distingue qué está oculto (revisión del #137)", async () => {
+    const oculto = conComponente({}, { activo: false });
+    const r = await cotizar([lineaSet(), { varianteId: 99, cantidad: 1 }], {
+      variantes: oculto,
+      detalleInterno: false,
+    }).promesa;
+    const fuera = await cotizar(
+      [
+        lineaSet({
+          elecciones: [
+            { parteId: 7, componentes: [12, 99] },
+            { parteId: 8, componentes: [15] },
+          ],
+        }),
+        { varianteId: 99, cantidad: 1 },
+      ],
+      { detalleInterno: false }
+    ).promesa;
+    expect(r.avisos).toEqual([
+      { varianteId: SET, motivo: AVISOS.ELECCION_INVALIDA, producto: "Navidad" },
+    ]);
+    expect(r.avisos).toEqual(fuera.avisos);
   });
 
   it("un elegido que no existe: COMPONENTE_NO_DISPONIBLE", async () => {
