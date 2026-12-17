@@ -1,5 +1,5 @@
 const { Op, literal } = require("sequelize");
-const { sqlCategoriaVisibleDeProducto } = require("./condiciones");
+const { sqlCategoriaVisibleDeProducto, sqlEsSet, booleanoDeMysql } = require("./condiciones");
 
 /**
  * @description Booleano explícito: según la columna llega true o 1. Cualquier otra cosa
@@ -25,17 +25,27 @@ class SequelizeEnvioRepository {
    * @description Busca el peso y el estado de varias variantes. No filtra por activa
    * ni por categoría: la cotización de envío avisa, no rechaza (decisión del mentor,
    * E1a, X6).
+   *
+   * `esSet` sale de la regla única `sqlEsSet` y se convierte con `booleanoDeMysql`:
+   * un valor que no es 1 ni 0 queda `undefined` y el servicio corta, en vez de
+   * cotizar un set en la caja chica (X4, diseño H8: «esSet al #124»).
    * @param {number[]} ids - Ids de las variantes.
    * @returns {Promise<Array<{id: number, nombre: string, pesoGramos: number|null,
-   *   activa: boolean, producto: string, productoActivo: boolean,
-   *   categoriaVisible: boolean}>>} Las que existen.
+   *   activa: boolean, esSet: boolean|undefined, producto: string,
+   *   productoActivo: boolean, categoriaVisible: boolean}>>} Las que existen.
    */
   async buscarPesos(ids) {
     if (!Array.isArray(ids) || ids.length === 0) return [];
 
     const variantes = await this.models.Variante.findAll({
       where: { id: { [Op.in]: ids } },
-      attributes: ["id", "nombre", "pesoGramos", "activa"],
+      attributes: [
+        "id",
+        "nombre",
+        "pesoGramos",
+        "activa",
+        [literal(sqlEsSet("Variante")), "esSet"],
+      ],
       include: [
         {
           model: this.models.Producto,
@@ -56,6 +66,7 @@ class SequelizeEnvioRepository {
         nombre: json.nombre,
         pesoGramos: json.pesoGramos,
         activa: verdadero(json.activa),
+        esSet: booleanoDeMysql(json.esSet),
         producto: json.producto?.nombre ?? null,
         productoActivo: verdadero(json.producto?.activo),
         categoriaVisible: verdadero(json.producto?.categoriaVisible),

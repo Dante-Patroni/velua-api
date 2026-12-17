@@ -1167,7 +1167,11 @@ describe("los repositorios traen esSet con la regla única (H8-1)", () => {
   const leer = (archivo) =>
     fs.readFileSync(path.join(__dirname, "../../src/repositories/sequelize", archivo), "utf8");
 
-  it.each(["SequelizeCotizacionRepository.js", "SequelizePedidoRepository.js"])(
+  it.each([
+    "SequelizeCotizacionRepository.js",
+    "SequelizePedidoRepository.js",
+    "SequelizeEnvioRepository.js",
+  ])(
     "%s usa sqlEsSet y convierte con booleanoDeMysql (falla cerrado)",
     (archivo) => {
       const fuente = leer(archivo);
