@@ -34,6 +34,55 @@ const CAMPOS_NUEVOS = ["combo_opcion", "combo_unidades"];
  */
 const enumSql = (valores) => `ENUM(${valores.map((v) => `'${v}'`).join(",")})`;
 
+/**
+ * Datos que el `down` perdería. Si hay alguno, el `down` corta sin tocar nada
+ * (revisión del #136): lo elegido en un pedido es lo que la dueña tiene que armar, y
+ * el registro y la configuración son la historia de quién decidió qué se entrega por
+ * el precio del set. Cada consulta se hace solo si su tabla (o columna) existe.
+ */
+const DATOS_QUE_SE_PERDERIAN = Object.freeze([
+  Object.freeze({
+    tabla: "pedido_item_componentes",
+    consulta: "SELECT COUNT(*) AS cantidad FROM pedido_item_componentes",
+    que: "productos elegidos en pedidos",
+  }),
+  Object.freeze({
+    tabla: "pedido_items",
+    columna: "es_combo",
+    consulta: "SELECT COUNT(*) AS cantidad FROM pedido_items WHERE es_combo <> 0",
+    que: "ítems de pedido marcados como set",
+  }),
+  Object.freeze({
+    tabla: "cambios_catalogo",
+    consulta: `SELECT COUNT(*) AS cantidad FROM cambios_catalogo WHERE campo IN (${CAMPOS_NUEVOS.map((c) => `'${c}'`).join(",")})`,
+    que: "registros de cambios de sets",
+  }),
+  Object.freeze({
+    tabla: "combo_partes",
+    consulta: "SELECT COUNT(*) AS cantidad FROM combo_partes",
+    que: "partes de sets configuradas",
+  }),
+]);
+
+/**
+ * @description Indica si una tabla (o una columna de ella) existe en la base actual.
+ * @param {import("sequelize").Sequelize} sequelize - Conexión.
+ * @param {string} tabla - Nombre de la tabla.
+ * @param {string} [columna] - Nombre de la columna, si se pregunta por una.
+ * @returns {Promise<boolean>} true si existe.
+ */
+const existe = async (sequelize, tabla, columna) => {
+  const [fila] = await sequelize.query(
+    columna
+      ? `SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :tabla AND COLUMN_NAME = :columna`
+      : `SELECT COUNT(*) AS n FROM information_schema.TABLES
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :tabla`,
+    { type: sequelize.QueryTypes.SELECT, replacements: { tabla, columna: columna ?? null } }
+  );
+  return Number(fila.n) > 0;
+};
+
 module.exports = {
   /**
    * @description Crea las tablas de los sets y agrega lo necesario en pedidos y registro.
@@ -112,28 +161,37 @@ module.exports = {
   },
 
   /**
-   * @description Vuelve atrás. Solo para desarrollo: borra la configuración de los
-   * sets, lo elegido en los pedidos y las filas del registro de sets.
+   * @description Vuelve atrás, **solo si no se pierde nada**: si hay sets
+   * configurados, lo elegido en pedidos, ítems marcados como set o registros de
+   * sets, corta con un error y no modifica nada.
    * @param {import("sequelize").QueryInterface} queryInterface - Interfaz de la migración.
    * @returns {Promise<void>}
+   * @throws {Error} Si hay datos que se perderían.
    */
   async down(queryInterface) {
     const { sequelize } = queryInterface;
 
-    await sequelize.query(
-      `DELETE FROM cambios_catalogo WHERE campo IN (${CAMPOS_NUEVOS.map((c) => `'${c}'`).join(",")})`
-    );
+    const hallados = [];
+    for (const { tabla, columna, consulta, que } of DATOS_QUE_SE_PERDERIAN) {
+      if (!(await existe(sequelize, tabla, columna))) continue;
+      const [{ cantidad }] = await sequelize.query(consulta, {
+        type: sequelize.QueryTypes.SELECT,
+      });
+      if (Number(cantidad) > 0) hallados.push(`${cantidad} ${que}`);
+    }
+    if (hallados.length > 0) {
+      throw new Error(
+        `No se puede deshacer la migración de sets: hay ${hallados.join(", ")}. ` +
+          "Esos datos no entran en el esquema anterior. No se modificó nada."
+      );
+    }
+
     await sequelize.query(
       `ALTER TABLE cambios_catalogo MODIFY COLUMN campo ${enumSql(CAMPOS_ANTES)} NOT NULL`
     );
     await sequelize.query("DROP TABLE IF EXISTS pedido_item_componentes");
 
-    const [columnas] = await sequelize.query(
-      `SELECT COUNT(*) AS n FROM information_schema.COLUMNS
-        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pedido_items'
-          AND COLUMN_NAME = 'es_combo'`
-    );
-    if (Number(columnas[0].n) > 0) {
+    if (await existe(sequelize, "pedido_items", "es_combo")) {
       await sequelize.query("ALTER TABLE pedido_items DROP COLUMN es_combo");
     }
 

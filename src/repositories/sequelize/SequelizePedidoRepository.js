@@ -2,7 +2,7 @@ const { Op } = require("sequelize");
 
 const { PedidoRepository, PedidoTransaccion } = require("../PedidoRepository");
 const { ESTADOS_PAGO_VENCIBLES } = require("../../services/transicionesPedido");
-const { sqlCategoriaVisibleDeProducto, sqlEsSet } = require("./condiciones");
+const { sqlCategoriaVisibleDeProducto, sqlEsSet, booleanoDeMysql } = require("./condiciones");
 
 /**
  * @description Condición de "aviso vencido" para el filtro del panel. Es la misma
@@ -111,9 +111,10 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
       `SELECT v.id, ${sqlEsSet("v")} AS esSet FROM variantes v WHERE v.id IN (:ids)`,
       { ...SELECT, replacements: { ids: variantes.map((v) => v.id) } }
     );
-    // Solo 1 es set; una variante que no vino en esta lectura no tiene valor, y el
-    // cotizador corta con DATOS_DE_VENTA_INCOMPLETOS en vez de suponer.
-    const esSetPorId = new Map(sets.map((s) => [s.id, s.esSet === 1]));
+    // Solo 1 o 0 valen: cualquier otro valor, o una variante que no vino en esta
+    // lectura, queda undefined y el cotizador corta con DATOS_DE_VENTA_INCOMPLETOS en
+    // vez de suponer «no es set», que habilitaría vender (revisión del #136).
+    const esSetPorId = new Map(sets.map((s) => [s.id, booleanoDeMysql(s.esSet)]));
 
     return variantes.map((v) => ({
       ...v,

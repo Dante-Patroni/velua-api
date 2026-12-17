@@ -1,5 +1,5 @@
 const { Op, literal } = require("sequelize");
-const { sqlCategoriaVisibleDeProducto, sqlEsSet } = require("./condiciones");
+const { sqlCategoriaVisibleDeProducto, sqlEsSet, booleanoDeMysql } = require("./condiciones");
 const CotizacionRepository = require("../CotizacionRepository");
 
 /**
@@ -73,11 +73,12 @@ class SequelizeCotizacionRepository extends CotizacionRepository {
       ],
     });
 
-    // MySQL devuelve 1 o 0. La conversión es explícita: solo 1 es visible (o set),
-    // y cualquier otra cosa (0, null, un texto) no lo es.
+    // MySQL devuelve 1 o 0. Categoría: solo 1 es visible, y cualquier otra cosa no lo
+    // es (falla cerrado: no visible bloquea). esSet: solo 1 o 0 valen; cualquier otra
+    // cosa queda undefined y el cotizador corta, porque «no es set» habilita vender.
     return variantes.map((v) => {
       const json = { ...v.toJSON() };
-      json.esSet = json.esSet === 1;
+      json.esSet = booleanoDeMysql(json.esSet);
       return json.producto
         ? {
             ...json,

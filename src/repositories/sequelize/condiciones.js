@@ -137,6 +137,21 @@ const sqlEsSet = (aliasVariante) => {
 };
 
 /**
+ * @description Convierte un booleano leído de MySQL **solo si es un valor conocido**:
+ * `1` → true y `0` → false. Cualquier otra cosa (`"1"`, `null`, `true`, `undefined`)
+ * da `undefined`, y quien lo usa tiene que cortar. Para los datos donde `false`
+ * **habilita** algo (como `esSet`: «no es set» deja vender sin elegir), un `=== 1`
+ * fallaría abierto ante un valor inesperado (revisión del #136).
+ * @param {*} valor - Valor de la base.
+ * @returns {boolean|undefined} true, false, o undefined si no es 1 ni 0.
+ */
+const booleanoDeMysql = (valor) => {
+  if (valor === 1) return true;
+  if (valor === 0) return false;
+  return undefined;
+};
+
+/**
  * @description Escapa los comodines del `LIKE` de MySQL (`%` y `_`) y la barra
  * invertida, que es su carácter de escape. Sequelize ya escapa el valor contra
  * la inyección (comillas), pero no los comodines: sin esto, buscar `%` devuelve
@@ -167,6 +182,7 @@ module.exports = {
   ALIAS_PRODUCTO,
   ALIAS_VARIANTE,
   sqlEsSet,
+  booleanoDeMysql,
   padreActivo,
   categoriaVisible,
   sqlCategoriaVisibleDeProducto,

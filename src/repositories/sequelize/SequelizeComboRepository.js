@@ -1,4 +1,4 @@
-const { sqlCategoriaVisibleDeProducto, sqlEsSet } = require("./condiciones");
+const { sqlCategoriaVisibleDeProducto, sqlEsSet, booleanoDeMysql } = require("./condiciones");
 
 /**
  * @description Configuración de los sets (H8-1): qué partes tiene un set y qué
@@ -48,7 +48,8 @@ class SequelizeComboRepository {
           activa: f.activa === 1 || f.activa === true,
           productoActivo: f.productoActivo === 1 || f.productoActivo === true,
           categoriaVisible: f.categoriaVisible === 1,
-          esSet: f.esSet === 1,
+          // undefined si no es 1 ni 0: la validación (C12) exige false estricto.
+          esSet: booleanoDeMysql(f.esSet),
         },
       ])
     );

@@ -8,6 +8,7 @@ const {
   sqlCategoriaVisibleDeProducto,
   sqlEsSet,
   ALIAS_VARIANTE,
+  booleanoDeMysql,
   escaparLike,
   contiene,
 } = require("../../src/repositories/sequelize/condiciones");
@@ -178,5 +179,21 @@ describe("sqlEsSet: la regla única de «es un set» (H8)", () => {
         path.join("repositories", "sequelize", "condiciones.js"),
       ].sort()
     );
+  });
+});
+
+describe("booleanoDeMysql: falla cerrado ante lo inesperado (revisión del #136)", () => {
+  it.each([
+    [1, true],
+    [0, false],
+    ["1", undefined],
+    ["0", undefined],
+    [null, undefined],
+    [undefined, undefined],
+    [true, undefined],
+    [false, undefined],
+    [2, undefined],
+  ])("%j → %j", (valor, esperado) => {
+    expect(booleanoDeMysql(valor)).toBe(esperado);
   });
 });
