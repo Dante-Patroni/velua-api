@@ -44,6 +44,7 @@ const servicioCon = (fila) =>
     {
       listarProductos: jest.fn(async () => ({ filas: [fila], total: 1 })),
       obtenerProductoPorSlug: jest.fn(async () => fila),
+      buscarSetsPublicos: jest.fn(async () => new Map()),
     },
     { hoy: () => HOY }
   );

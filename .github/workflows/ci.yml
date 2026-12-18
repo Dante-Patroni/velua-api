@@ -175,6 +175,9 @@ jobs:
       - name: Venta de sets (H8-2) con MySQL real, incluida la carrera entre sets y sueltos
         run: node scripts/probar-venta-sets.js
 
+      - name: "Catálogo de sets (H8-3) con MySQL real: la ficha muestra lo que el cotizador vende, con el borde de la fecha"
+        run: node scripts/probar-catalogo-sets.js
+
       - name: Guarda del sql_mode con MySQL real
         run: node scripts/probar-sql-mode.js
 

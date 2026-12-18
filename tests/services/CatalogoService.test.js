@@ -32,6 +32,7 @@ describe("CatalogoService", () => {
       listarCategorias: jest.fn(),
       listarProductos: jest.fn(),
       obtenerProductoPorSlug: jest.fn(),
+      buscarSetsPublicos: jest.fn().mockResolvedValue(new Map()),
     };
     servicio = new CatalogoService(repositorio);
   });
@@ -292,6 +293,8 @@ describe("CatalogoService", () => {
           precio: "12500.00",
           precioAnterior: "15000.00",
           hayStock: true,
+          esSet: false,
+          partes: [],
         },
         {
           id: 11,
@@ -300,6 +303,8 @@ describe("CatalogoService", () => {
           precio: "8500.00",
           precioAnterior: null,
           hayStock: false,
+          esSet: false,
+          partes: [],
         },
       ]);
     });

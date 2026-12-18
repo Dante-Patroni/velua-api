@@ -6,6 +6,7 @@ const { decidirReintentoMP } = require("./decidirReintentoMP");
 const { estaVencido } = require("./PedidoEstadoService");
 const { encolarParaClienta } = require("./mailsClienta");
 const { encolarParaDuena } = require("./mailsDuena");
+const { itemPublico } = require("./sets/itemsDelPedido");
 const { plazosTransferencia, cupoTransferencia } = require("../config/transferencia");
 const {
   normalizarVenta,
@@ -652,6 +653,18 @@ class CheckoutService {
           variante: i.varianteNombre,
           cantidad: i.cantidad,
           subtotal: i.subtotal,
+          // Lo elegido en un set (H8-3), solo en los sets: los ítems comunes quedan
+          // como antes, y los mails ya encolados sin esto salen igual.
+          ...(i.componentes
+            ? {
+                componentes: i.componentes.map((c) => ({
+                  parte: c.parteNombre,
+                  producto: c.producto,
+                  variante: c.variante,
+                  cantidadPorSet: c.cantidadPorSet,
+                })),
+              }
+            : {}),
         })),
         totales: t,
       },
@@ -862,13 +875,8 @@ class CheckoutService {
         p.comprobanteInformadoEn !== null && p.comprobanteInformadoEn !== undefined,
       seguimiento: p.seguimiento ?? null,
       creadoEn: p.creadoEn,
-      items: (p.items ?? []).map((i) => ({
-        producto: i.nombreProducto,
-        variante: i.nombreVariante,
-        cantidad: i.cantidad,
-        precioUnitario: i.precioUnitario,
-        subtotal: i.subtotal,
-      })),
+      // Con lo elegido en cada set, congelado (H8-3). Sin ids ni sku.
+      items: (p.items ?? []).map(itemPublico),
       totales: {
         subtotal: p.subtotal,
         descuentoCupon: p.descuentoCupon,

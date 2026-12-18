@@ -1,4 +1,5 @@
 const { avisoVencido } = require("./PedidoEstadoService");
+const { itemPanel } = require("./sets/itemsDelPedido");
 
 /** Pedidos por página si no se pide otra cantidad. */
 const LIMITE_POR_DEFECTO = 20;
@@ -85,14 +86,8 @@ const aDetallePanel = (p, ahora) => ({
   },
   notasCliente: p.notasCliente,
   notasInternas: p.notasInternas,
-  items: (p.items ?? []).map((i) => ({
-    producto: i.nombreProducto,
-    variante: i.nombreVariante,
-    sku: i.sku,
-    precioUnitario: i.precioUnitario,
-    cantidad: i.cantidad,
-    subtotal: i.subtotal,
-  })),
+  // Con lo elegido en cada set, congelado, y la marca de ítem inconsistente (H8-3).
+  items: (p.items ?? []).map(itemPanel),
   eventos: (p.eventos ?? []).map((e) => ({
     campo: e.campo,
     estadoAnterior: e.estadoAnterior,

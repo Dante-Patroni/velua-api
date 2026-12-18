@@ -124,6 +124,31 @@ describe("checkout con sets", () => {
     ]);
   });
 
+  it("H8-3: el mail de la clienta lleva lo elegido debajo del set; el ítem común, como antes", async () => {
+    const repo = crearRepositorio();
+    const servicio = new CheckoutService(repo, {}, () => AHORA);
+
+    await servicio.crearPedido(
+      entrada(
+        [
+          { varianteId: 15, cantidad: 1 },
+          { varianteId: 40, cantidad: 1, elecciones: ELIGE },
+        ],
+        "10000.00"
+      )
+    );
+
+    const mail = repo.tx.encolarEmail.mock.calls
+      .map(([m]) => m)
+      .find((m) => m.tipo === "pedido_recibido");
+    const [suelto, set] = mail.datos.items;
+    expect(suelto).not.toHaveProperty("componentes");
+    expect(set.componentes).toEqual([
+      { parte: "Jabones", producto: "Producto 12", variante: "100 g", cantidadPorSet: 2 },
+      { parte: "Extra", producto: "Producto 15", variante: "100 g", cantidadPorSet: 1 },
+    ]);
+  });
+
   it("congela lo elegido en el ítem del set (K1); el ítem común va con esCombo false", async () => {
     const repo = crearRepositorio();
     const servicio = new CheckoutService(repo, {}, () => AHORA);

@@ -1,6 +1,15 @@
 const { Op, literal } = require("sequelize");
 const CatalogoRepository = require("../CatalogoRepository");
-const { categoriaVisible, contiene } = require("./condiciones");
+const {
+  categoriaVisible,
+  contiene,
+  sqlCategoriaVisibleDeProducto,
+  sqlEsSet,
+} = require("./condiciones");
+const { leerPartesDeSets } = require("./partesDeSets");
+
+/** Día de negocio: lo calcula el servicio (hoyEnArgentina), nunca la base. */
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
 const { entradaPropia } = require("../../utils/entradaPropia");
 
 /** Campos de la categoría que necesita el catálogo. */
@@ -166,6 +175,85 @@ class SequelizeCatalogoRepository extends CatalogoRepository {
     });
 
     return producto ? producto.toJSON() : null;
+  }
+
+  /**
+   * @description Las partes de los sets entre esas variantes, con **solo las opciones
+   * que se venden** (H8-3, C13). Una opción es vendible con la misma regla que usa el
+   * cotizador: variante activa, producto activo, categoría visible (`sqlCategoriaVisible`),
+   * ya a la venta y que no sea un set (`sqlEsSet`). Una opción oculta no aparece: ni
+   * su nombre ni su stock.
+   *
+   * **El día lo pasa el servicio** (`hoy`, el mismo `hoyEnArgentina` del cotizador),
+   * nunca `CURDATE()`: la base corre en UTC, y entre las 21 y las 24 de Argentina las
+   * dos reglas verían días distintos (revisión del diseño H8-3, A1). Lo prueba
+   * scripts/probar-catalogo-sets.js con un día inyectado.
+   *
+   * Tres consultas por llamada, sea cual sea la cantidad de sets (Y8).
+   * @param {number[]} varianteIds - Variantes a mirar (sets o no).
+   * @param {string} hoy - Día de negocio (AAAA-MM-DD).
+   * @returns {Promise<Map<number, Array<{id: number, nombre: string, cantidad: number,
+   *   opciones: Array<{id: number, producto: string, variante: string, stock: number}>}>>>}
+   *   Partes de cada variante que es set, en orden; las opciones, por id.
+   * @throws {Error} FECHA_INVALIDA si `hoy` no es un día.
+   */
+  async buscarSetsPublicos(varianteIds, hoy) {
+    const porSet = new Map();
+    if (!Array.isArray(varianteIds) || varianteIds.length === 0) return porSet;
+    if (typeof hoy !== "string" || !DIA.test(hoy)) throw new Error("FECHA_INVALIDA");
+
+    const { sequelize } = this.models;
+    const SELECT = { type: sequelize.QueryTypes.SELECT };
+
+    const sets = (
+      await sequelize.query(
+        `SELECT v.id FROM variantes v WHERE v.id IN (:ids) AND ${sqlEsSet("v")}`,
+        {
+          ...SELECT,
+          replacements: { ids: varianteIds },
+        }
+      )
+    ).map((f) => f.id);
+    if (sets.length === 0) return porSet;
+
+    const partes = await leerPartesDeSets(sequelize, sets);
+    const ids = [...new Set([...partes.values()].flat().flatMap((p) => [...p.opciones]))];
+    const vendibles =
+      ids.length === 0
+        ? []
+        : await sequelize.query(
+            `SELECT v.id, v.nombre AS variante, v.stock, pr.nombre AS producto
+               FROM variantes v
+               JOIN productos pr ON pr.id = v.producto_id
+              WHERE v.id IN (:ids)
+                AND v.activa = 1
+                AND pr.activo = 1
+                AND ${sqlCategoriaVisibleDeProducto("pr")} = 1
+                AND (pr.disponible_desde IS NULL OR pr.disponible_desde <= :hoy)
+                AND NOT ${sqlEsSet("v")}
+              ORDER BY v.id`,
+            { ...SELECT, replacements: { ids, hoy } }
+          );
+    const porId = new Map(vendibles.map((o) => [o.id, o]));
+
+    for (const setId of sets) {
+      porSet.set(
+        setId,
+        (partes.get(setId) ?? []).map((p) => ({
+          id: p.id,
+          nombre: p.nombre,
+          cantidad: p.cantidad,
+          opciones: [...p.opciones]
+            .filter((id) => porId.has(id))
+            .sort((a, b) => a - b)
+            .map((id) => {
+              const o = porId.get(id);
+              return { id: o.id, producto: o.producto, variante: o.variante, stock: o.stock };
+            }),
+        }))
+      );
+    }
+    return porSet;
   }
 
   /**
