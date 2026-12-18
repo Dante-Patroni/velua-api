@@ -260,6 +260,46 @@ describe("ProductoAdminService", () => {
       ).rejects.toThrow("DATOS_INVALIDOS");
     });
 
+    // Primero el tipo, después el valor (revisión del #140): antes, String(["1", "2"])
+    // daba "1,2" y pasaba como $1,20.
+    it.each([
+      ["una lista de textos", ["1", "2"]],
+      ["una lista con un número", [100]],
+      ["un objeto", { valor: "100" }],
+      ["un booleano", true],
+      ["null", null],
+    ])("rechaza un precio que es %s", async (_caso, precio) => {
+      await expect(
+        servicio.crear({ ...base, variantes: [{ nombre: "A", precio, stock: 1 }] }, SESION)
+      ).rejects.toMatchObject({
+        message: "DATOS_INVALIDOS",
+        details: { "variantes[0].precio": "Tiene que ser un importe con hasta dos decimales" },
+      });
+      expect(repositorio.crearConVariantes).not.toHaveBeenCalled();
+    });
+
+    it("rechaza un precio anterior que es una lista", async () => {
+      await expect(
+        servicio.crear(
+          {
+            ...base,
+            variantes: [{ nombre: "A", precio: "100", precioAnterior: ["1", "2"], stock: 1 }],
+          },
+          SESION
+        )
+      ).rejects.toThrow("DATOS_INVALIDOS");
+    });
+
+    it("un precio como número sigue valiendo", async () => {
+      await servicio.crear(
+        { ...base, variantes: [{ nombre: "A", precio: 8500, stock: 1 }] },
+        SESION
+      );
+
+      const [, variantes] = repositorio.crearConVariantes.mock.calls[0];
+      expect(variantes[0].precio).toBe("8500.00");
+    });
+
     it("rechaza un precio con más de dos decimales", async () => {
       await expect(
         servicio.crear(
@@ -517,6 +557,22 @@ describe("ProductoAdminService", () => {
         "NO_ENCONTRADO"
       );
     });
+
+    it.each([
+      ["precio", ["1", "2"]],
+      ["precio", [100]],
+      ["precio", true],
+      ["precioAnterior", ["99999", "2"]],
+      ["precioAnterior", { valor: "9000" }],
+    ])(
+      "rechaza %s con un tipo que no es texto ni número (%p), sin escribir",
+      async (campo, valor) => {
+        await expect(
+          servicio.actualizarVariante(1, 10, { [campo]: valor }, SESION)
+        ).rejects.toThrow("DATOS_INVALIDOS");
+        expect(repositorio.actualizarVariante).not.toHaveBeenCalled();
+      }
+    );
 
     it("actualiza solo el stock", async () => {
       await servicio.actualizarVariante(1, 10, { stock: 25 }, SESION);

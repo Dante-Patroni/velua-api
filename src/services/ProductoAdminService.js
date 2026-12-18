@@ -36,12 +36,20 @@ const datosInvalidos = (details) => {
  * @description Normaliza un importe a cadena con dos decimales, sin convertirlo
  * nunca a número: el redondeo en punto flotante sobre dinero es exactamente lo
  * que la regla del proyecto prohíbe.
+ *
+ * **Primero el tipo, después el valor:** solo un texto o un número se convierten.
+ * `String(["1", "2"])` da `"1,2"`, que con la coma decimal pasaba como $1,20: la
+ * conversión escondía que la entrada era una lista (revisión del mentor, #140).
  * @param {string|number} valor - Importe ingresado.
  * @param {string} campo - Nombre del campo, para el mensaje de error.
  * @returns {string} Importe con dos decimales, por ejemplo "8500.00".
- * @throws {Error} DATOS_INVALIDOS si no tiene forma de importe.
+ * @throws {Error} DATOS_INVALIDOS si no es un texto o un número, o no tiene forma
+ *   de importe.
  */
 const normalizarImporte = (valor, campo) => {
+  if (typeof valor !== "string" && typeof valor !== "number") {
+    throw datosInvalidos({ [campo]: "Tiene que ser un importe con hasta dos decimales" });
+  }
   const texto = String(valor).trim();
   if (!/^\d{1,10}([.,]\d{1,2})?$/.test(texto)) {
     throw datosInvalidos({ [campo]: "Tiene que ser un importe con hasta dos decimales" });
