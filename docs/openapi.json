@@ -1228,7 +1228,8 @@
       },
       "ProductoCambios": {
         "type": "object",
-        "description": "Solo se modifican los campos que vienen. No toca las variantes.",
+        "description": "Solo se modifican los campos que vienen. No toca las variantes. Un campo que no es de esta lista responde 400.",
+        "additionalProperties": false,
         "properties": {
           "categoriaId": {
             "type": "integer",
@@ -4593,7 +4594,7 @@
           "Admin - Productos"
         ],
         "summary": "Editar un producto",
-        "description": "Solo se modifican los campos que vienen. NO toca las variantes: cada una tiene sus propios endpoints. Cambiar el nombre no cambia el slug.\n",
+        "description": "Solo se modifican los campos que vienen. NO toca las variantes: cada una tiene sus propios endpoints. Cambiar el nombre no cambia el slug. Un campo que no es de esta lista responde 400 DATOS_INVALIDOS con ese campo en `details` (por ejemplo `activo`, que se cambia en /estado): nunca 200 sin hacer nada.\n",
         "security": [
           {
             "cookieAuth": []
