@@ -10854,7 +10854,7 @@
                 "exec": [
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));",
                   "const r = pm.response.json();",
-                  "pm.test('Claves exactas', () => pm.expect(Object.keys(r).sort()).to.eql(['avisos','disponible','esSet','ofrecidaPor','partes','varianteId']));",
+                  "pm.test('Claves exactas (más lo que cambió al guardar, W9)', () => pm.expect(Object.keys(r).sort()).to.eql(['avisos','disponible','esSet','ofrecidaPor','partes','productoDespublicado','varianteDesactivada','varianteId']));",
                   "pm.test('Es set con la parte pedida', () => { pm.expect(r.esSet).to.eql(true); pm.expect(r.partes[0].cantidad).to.eql(2); pm.expect(r.partes[0].opciones[0].varianteId).to.eql(Number(pm.collectionVariables.get('ped_variante_id'))); });",
                   "pm.test('El panel ve el stock como número', () => pm.expect(r.partes[0].opciones[0].stock).to.be.a('number'));"
                 ]
@@ -15355,9 +15355,999 @@
           ]
         }
       ]
+    },
+    {
+      "name": "Admin - Dejar de ser set (W9)",
+      "description": "Dejar de ser set (partes vacías) deja la variante inactiva, porque su stock no se usó mientras fue set; si era la última presentación activa, el producto se despublica. La ficha del panel dice qué es un set, y el error de una opción dice cuál es. Cada cambio se relee. Termina con la sesión de admin.",
+      "item": [
+        {
+          "name": "POST /auth/login (admin, W9)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"{{admin_email}}\",\"password\":\"{{admin_password}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/productos (Jabón, W9)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"categoriaId\": {{categoria_id}}, \"nombre\": \"Jabón W9 {{$timestamp}}{{$randomInt}}\", \"variantes\": [{ \"nombre\": \"100 g\", \"precio\": \"1000\", \"stock\": 5 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const pr = pm.response.json();",
+                  "pm.collectionVariables.set('w9_a_p', pr.id);",
+                  "pm.collectionVariables.set('w9_a_v', pr.variantes[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/productos (Set solo, W9)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"categoriaId\": {{categoria_id}}, \"nombre\": \"Set solo W9 {{$timestamp}}{{$randomInt}}\", \"variantes\": [{ \"nombre\": \"Set\", \"precio\": \"9000\", \"stock\": 50 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const pr = pm.response.json();",
+                  "pm.collectionVariables.set('w9_s_p', pr.id);",
+                  "pm.collectionVariables.set('w9_s_v', pr.variantes[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/productos (Otro, W9)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"categoriaId\": {{categoria_id}}, \"nombre\": \"Otro W9 {{$timestamp}}{{$randomInt}}\", \"variantes\": [{ \"nombre\": \"100 g\", \"precio\": \"1000\", \"stock\": 5 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const pr = pm.response.json();",
+                  "pm.collectionVariables.set('w9_b_p', pr.id);",
+                  "pm.collectionVariables.set('w9_b_v', pr.variantes[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/productos (Set con hermana, W9)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"categoriaId\": {{categoria_id}}, \"nombre\": \"Set con hermana W9 {{$timestamp}}{{$randomInt}}\", \"variantes\": [{ \"nombre\": \"Set\", \"precio\": \"9000\", \"stock\": 0 }, { \"nombre\": \"200 g\", \"precio\": \"1800\", \"stock\": 4 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const pr = pm.response.json();",
+                  "pm.collectionVariables.set('w9_t_p', pr.id);",
+                  "pm.collectionVariables.set('w9_t_v', pr.variantes[0].id);",
+                  "pm.collectionVariables.set('w9_t_h', pr.variantes[1].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT combo (el set solo, con el jabón)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_s_p}}/variantes/{{w9_s_v}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_s_p}}",
+                "variantes",
+                "{{w9_s_v}}",
+                "combo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"partes\": [{\"nombre\": \"Jabones\", \"cantidad\": 1, \"opciones\": [{{w9_a_v}}]}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Guardar un set no desactiva nada', () => { const r = pm.response.json(); pm.expect(r.varianteDesactivada).to.eql(false); pm.expect(r.productoDespublicado).to.eql(false); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el set solo (la ficha dice que es set)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_s_p}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_s_p}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('esSet en la ficha del panel', () => pm.expect(pm.response.json().variantes[0].esSet).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT combo con un set como opción",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_b_p}}/variantes/{{w9_b_v}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_b_p}}",
+                "variantes",
+                "{{w9_b_v}}",
+                "combo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"partes\": [{\"nombre\": \"Uno\", \"cantidad\": 1, \"opciones\": [{{w9_a_v}}, {{w9_s_v}}]}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Dice qué opción falló y por qué', () => { const d = pm.response.json().details; pm.expect(d.opcion).to.eql(String(pm.collectionVariables.get('w9_s_v'))); pm.expect(d.motivoOpcion).to.eql('OPCION_ES_SET'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT combo sin partes (el set solo deja de ser set)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_s_p}}/variantes/{{w9_s_v}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_s_p}}",
+                "variantes",
+                "{{w9_s_v}}",
+                "combo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"partes\": []}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Era la única: la variante queda inactiva y el producto se despublica', () => { pm.expect(r.esSet).to.eql(false); pm.expect(r.varianteDesactivada).to.eql(true); pm.expect(r.productoDespublicado).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el set solo (inactivo y despublicado)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_s_p}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_s_p}}"
+              ]
+            },
+            "description": "El stock dormido (50) sigue ahí, pero ya no vende: activar es una decisión aparte."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test('Quedó despublicado, con la variante inactiva y sin ser set', () => { pm.expect(p.activo).to.eql(false); pm.expect(p.variantes[0].activa).to.eql(false); pm.expect(p.variantes[0].esSet).to.eql(false); pm.expect(p.variantes[0].stock).to.eql(50); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /cotizar con el que dejó de ser set",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\": [{ \"varianteId\": {{w9_s_v}}, \"cantidad\": 1 }, { \"varianteId\": {{w9_a_v}}, \"cantidad\": 1 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('No se vende como presentación común', () => pm.expect(pm.response.json().items.map((i) => i.varianteId)).to.not.include(Number(pm.collectionVariables.get('w9_s_v'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT combo (el set con hermana, con el jabón)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_t_p}}/variantes/{{w9_t_v}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_t_p}}",
+                "variantes",
+                "{{w9_t_v}}",
+                "combo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"partes\": [{\"nombre\": \"Jabones\", \"cantidad\": 1, \"opciones\": [{{w9_a_v}}]}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el set con hermana (es set)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_t_p}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_t_p}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('La primera es set y la hermana no', () => { const v = pm.response.json().variantes; pm.expect(v.map((x) => x.esSet)).to.eql([true, false]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT combo sin partes (el set con hermana deja de ser set)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_t_p}}/variantes/{{w9_t_v}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_t_p}}",
+                "variantes",
+                "{{w9_t_v}}",
+                "combo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"partes\": []}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Con otra activa: solo la variante, el producto sigue', () => { const r = pm.response.json(); pm.expect(r.varianteDesactivada).to.eql(true); pm.expect(r.productoDespublicado).to.eql(false); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el set con hermana (sigue publicado con la hermana)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_t_p}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_t_p}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test('Producto publicado; el set inactivo y la hermana activa', () => { pm.expect(p.activo).to.eql(true); pm.expect(p.variantes.map((x) => x.activa)).to.eql([false, true]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE el set solo (W9)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_s_p}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_s_p}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el set solo (ya no existe, W9)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_s_p}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_s_p}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Ya no existe: 404', () => pm.expect(pm.response.code).to.eql(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH desactivar el set con hermana (W9)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_t_p}}/estado",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_t_p}}",
+                "estado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"activo\": false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el set con hermana (despublicado, W9)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_t_p}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_t_p}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Despublicado', () => pm.expect(pm.response.json().activo).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH desactivar el otro (W9)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_b_p}}/estado",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_b_p}}",
+                "estado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"activo\": false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el otro (despublicado, W9)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_b_p}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_b_p}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Despublicado', () => pm.expect(pm.response.json().activo).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH desactivar el jabón (W9)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_a_p}}/estado",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_a_p}}",
+                "estado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"activo\": false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el jabón (despublicado, W9)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{w9_a_p}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{w9_a_p}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Despublicado', () => pm.expect(pm.response.json().activo).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "variable": [
+    {
+      "key": "w9_a_p",
+      "value": ""
+    },
+    {
+      "key": "w9_a_v",
+      "value": ""
+    },
+    {
+      "key": "w9_s_p",
+      "value": ""
+    },
+    {
+      "key": "w9_s_v",
+      "value": ""
+    },
+    {
+      "key": "w9_b_p",
+      "value": ""
+    },
+    {
+      "key": "w9_b_v",
+      "value": ""
+    },
+    {
+      "key": "w9_t_p",
+      "value": ""
+    },
+    {
+      "key": "w9_t_v",
+      "value": ""
+    },
+    {
+      "key": "w9_t_h",
+      "value": ""
+    },
     {
       "key": "arr_codigo_sin_numero",
       "value": ""

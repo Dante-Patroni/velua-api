@@ -75,6 +75,19 @@ const controller = new ComboAdminController(
  *               codigo:
  *                 type: string
  *                 enum: [PARTE_SIN_STOCK_SUFICIENTE, OPCION_NO_SE_VENDE]
+ *     ComboGuardado:
+ *       description: La configuración guardada, y qué más cambió al guardarla.
+ *       allOf:
+ *         - $ref: '#/components/schemas/Combo'
+ *         - type: object
+ *           required: [varianteDesactivada, productoDespublicado]
+ *           properties:
+ *             varianteDesactivada:
+ *               type: boolean
+ *               description: true si la variante dejó de ser set y quedó inactiva (su stock no se usó mientras fue set).
+ *             productoDespublicado:
+ *               type: boolean
+ *               description: true si además era la última presentación activa y el producto se despublicó.
  *
  * /admin/productos/{id}/variantes/{varianteId}/combo:
  *   get:
@@ -122,7 +135,16 @@ const controller = new ComboAdminController(
  *       opción, o una variante que ya está en la lista de otro set), el set como
  *       opción de sí mismo, una opción que no existe o no se vende, una parte sin
  *       opciones, opciones repetidas, más de 5 partes, más de 50 opciones por parte
- *       o una cantidad fuera de 1 a 10. Cualquier campo de más también.
+ *       o una cantidad fuera de 1 a 10. Cualquier campo de más también. Si el
+ *       problema es una opción, `details` trae además `opcion` (su id) y
+ *       `motivoOpcion` (OPCION_ES_SET, OPCION_ES_EL_SET, OPCION_INEXISTENTE u
+ *       OPCION_NO_SE_VENDE), para marcarla en la lista.
+ *
+ *       **Dejar de ser set** (`partes: []` sobre un set): la variante queda
+ *       **inactiva**, porque su stock no se usó mientras fue set; venderla como
+ *       presentación común es una decisión aparte (activarla, revisando el stock). Si
+ *       era la última presentación activa, el producto se **despublica**. Las dos
+ *       cosas quedan en el registro, y la respuesta las informa.
  *     security:
  *       - cookieAuth: []
  *     parameters:
@@ -155,11 +177,11 @@ const controller = new ComboAdminController(
  *                       example: [12, 14, 15]
  *     responses:
  *       200:
- *         description: Configuración guardada
+ *         description: Configuración guardada, con lo que cambió además
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/Combo'
+ *               $ref: '#/components/schemas/ComboGuardado'
  *       400:
  *         $ref: '#/components/responses/DatosInvalidos'
  *       401:

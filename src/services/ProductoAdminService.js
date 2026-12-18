@@ -101,16 +101,24 @@ const fechaDisponibleValida = (valor) => {
  * @param {Object} variante - Variante cruda del repositorio.
  * @returns {Object} Variante con los campos del panel.
  */
-const mapearVarianteAdmin = (variante) => ({
-  id: variante.id,
-  nombre: variante.nombre,
-  sku: variante.sku ?? null,
-  precio: variante.precio,
-  precioAnterior: variante.precioAnterior ?? null,
-  stock: Number(variante.stock),
-  pesoGramos: variante.pesoGramos ?? null,
-  activa: Boolean(variante.activa),
-});
+const mapearVarianteAdmin = (variante) => {
+  // El repositorio lo convierte con booleanoDeMysql. Un valor que no llegó como
+  // booleano no pasa como «no es set» (fail closed): el panel lo usaría para
+  // ofrecerla como opción de otro set.
+  const { esSet } = variante;
+  if (typeof esSet !== "boolean") throw new Error("DATOS_DE_VENTA_INCOMPLETOS");
+  return {
+    id: variante.id,
+    nombre: variante.nombre,
+    sku: variante.sku ?? null,
+    precio: variante.precio,
+    precioAnterior: variante.precioAnterior ?? null,
+    stock: Number(variante.stock),
+    pesoGramos: variante.pesoGramos ?? null,
+    activa: Boolean(variante.activa),
+    esSet,
+  };
+};
 
 /**
  * @description Recorta un producto a la ficha que muestra el panel.

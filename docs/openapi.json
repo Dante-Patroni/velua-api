@@ -867,7 +867,8 @@
           "nombre",
           "precio",
           "stock",
-          "activa"
+          "activa",
+          "esSet"
         ],
         "properties": {
           "id": {
@@ -904,6 +905,10 @@
           },
           "activa": {
             "type": "boolean"
+          },
+          "esSet": {
+            "type": "boolean",
+            "description": "Si es un set (tiene partes a elegir). Un set no puede ser opción de otro: el panel no lo ofrece."
           }
         }
       },
@@ -3279,6 +3284,31 @@
             }
           }
         }
+      },
+      "ComboGuardado": {
+        "description": "La configuración guardada, y qué más cambió al guardarla.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Combo"
+          },
+          {
+            "type": "object",
+            "required": [
+              "varianteDesactivada",
+              "productoDespublicado"
+            ],
+            "properties": {
+              "varianteDesactivada": {
+                "type": "boolean",
+                "description": "true si la variante dejó de ser set y quedó inactiva (su stock no se usó mientras fue set)."
+              },
+              "productoDespublicado": {
+                "type": "boolean",
+                "description": "true si además era la última presentación activa y el producto se despublicó."
+              }
+            }
+          }
+        ]
       }
     },
     "responses": {
@@ -6211,7 +6241,7 @@
           "Admin - Productos"
         ],
         "summary": "Guardar la configuración de un set",
-        "description": "Reemplaza la configuración entera, en una transacción: los ids de las partes cambian. Con partes vacío, la variante deja de ser set. Solo el admin (CATALOGO_EDITAR): la lista decide qué se entrega por el precio del set. Cada opción que entra o sale, y el total de unidades, quedan en el registro de cambios del catálogo.\n\nSe rechaza (DATOS_INVALIDOS con el detalle): un set dentro de otro set (como opción, o una variante que ya está en la lista de otro set), el set como opción de sí mismo, una opción que no existe o no se vende, una parte sin opciones, opciones repetidas, más de 5 partes, más de 50 opciones por parte o una cantidad fuera de 1 a 10. Cualquier campo de más también.\n",
+        "description": "Reemplaza la configuración entera, en una transacción: los ids de las partes cambian. Con partes vacío, la variante deja de ser set. Solo el admin (CATALOGO_EDITAR): la lista decide qué se entrega por el precio del set. Cada opción que entra o sale, y el total de unidades, quedan en el registro de cambios del catálogo.\n\nSe rechaza (DATOS_INVALIDOS con el detalle): un set dentro de otro set (como opción, o una variante que ya está en la lista de otro set), el set como opción de sí mismo, una opción que no existe o no se vende, una parte sin opciones, opciones repetidas, más de 5 partes, más de 50 opciones por parte o una cantidad fuera de 1 a 10. Cualquier campo de más también. Si el problema es una opción, `details` trae además `opcion` (su id) y `motivoOpcion` (OPCION_ES_SET, OPCION_ES_EL_SET, OPCION_INEXISTENTE u OPCION_NO_SE_VENDE), para marcarla en la lista.\n**Dejar de ser set** (`partes: []` sobre un set): la variante queda **inactiva**, porque su stock no se usó mientras fue set; venderla como presentación común es una decisión aparte (activarla, revisando el stock). Si era la última presentación activa, el producto se **despublica**. Las dos cosas quedan en el registro, y la respuesta las informa.\n",
         "security": [
           {
             "cookieAuth": []
@@ -6284,11 +6314,11 @@
         },
         "responses": {
           "200": {
-            "description": "Configuración guardada",
+            "description": "Configuración guardada, con lo que cambió además",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Combo"
+                  "$ref": "#/components/schemas/ComboGuardado"
                 }
               }
             }

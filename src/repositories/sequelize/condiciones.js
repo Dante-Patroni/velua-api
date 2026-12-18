@@ -19,10 +19,11 @@ const ALIAS_PRODUCTO = Object.freeze(["producto", "pr"]);
 
 /**
  * @description Alias de la tabla de variantes con los que se usa `sqlEsSet`:
- * `Variante` cuando la consulta parte de las variantes con el ORM y `v` en el SQL a
- * mano. Lista cerrada, por el mismo motivo que `ALIAS_CATEGORIA`.
+ * `Variante` cuando la consulta parte de las variantes con el ORM, `v` en el SQL a
+ * mano, y `variantes` cuando vienen incluidas en un producto (la ficha del panel).
+ * Lista cerrada, por el mismo motivo que `ALIAS_CATEGORIA`.
  */
-const ALIAS_VARIANTE = Object.freeze(["Variante", "v"]);
+const ALIAS_VARIANTE = Object.freeze(["Variante", "v", "variantes"]);
 
 /**
  * @description Corta si el alias no está en la lista. Compara con `includes`, que

@@ -1,4 +1,5 @@
 const { sqlCategoriaVisibleDeProducto, sqlEsSet, booleanoDeMysql } = require("./condiciones");
+const { filasDeVariante, filasDeProducto } = require("../../services/catalogo/registroCambios");
 
 /**
  * @description Configuración de los sets (H8-1): qué partes tiene un set y qué
@@ -138,6 +139,18 @@ class SequelizeComboRepository {
    * seguir, ve lo que guardó el primero. Las lecturas que deciden C12 van después
    * del bloqueo, y la de «está en la lista de otro set» con FOR SHARE.
    *
+   * **Dejar de ser set (W9, revisión del mentor del diseño del panel):** con
+   * `partes: []` sobre una variante que era set, la variante queda **inactiva** en la
+   * misma transacción: su stock no se usó mientras fue set (K8) y puede tener
+   * cualquier valor; activarla para venderla como producto común es una decisión
+   * aparte. Si era la última presentación activa del producto, el producto se
+   * **despublica** (la regla ULTIMA_VARIANTE_ACTIVA no deja un producto publicado sin
+   * nada para comprar). Las dos cosas quedan en `cambios_catalogo`. Solo puede dejar
+   * menos a la venta, nunca más. Para decidir «era la última» se bloquean también las
+   * otras presentaciones del producto, en el mismo FOR UPDATE en orden de id (no
+   * después: rompería el orden del checkout); el producto se bloquea después de las
+   * variantes.
+   *
    * @param {Object} params - Qué guardar.
    * @param {number} params.productoId - Producto de la ruta.
    * @param {number} params.varianteId - Variante del set.
@@ -147,7 +160,8 @@ class SequelizeComboRepository {
    *   los datos leídos bajo bloqueo (configuracionSet.validarConfiguracion).
    * @param {(datos: Object) => Array<Object>} params.filasRegistro - Filas para
    *   `cambios_catalogo` (registroCambios.filasDeSet).
-   * @returns {Promise<boolean>} false si la variante no existe o no es de ese producto.
+   * @returns {Promise<false|{varianteDesactivada: boolean, productoDespublicado: boolean}>}
+   *   false si la variante no existe o no es de ese producto; si no, qué más cambió.
    * @throws {Error} Lo que lance `validar` (DATOS_INVALIDOS); nada se guarda.
    */
   reemplazar({ productoId, varianteId, partes, usuarioId, validar, filasRegistro }) {
@@ -155,13 +169,25 @@ class SequelizeComboRepository {
     const pedidas = Array.isArray(partes)
       ? partes.flatMap((p) => (Array.isArray(p?.opciones) ? p.opciones : []))
       : [];
-    const aBloquear = [...new Set([varianteId, ...pedidas.filter(Number.isInteger)])].sort(
-      (a, b) => a - b
-    );
+    const dejaDeSerSet = Array.isArray(partes) && partes.length === 0;
 
     return sequelize.transaction(async (transaction) => {
+      // Para dejar de ser set hacen falta las otras presentaciones del producto: se
+      // bloquean junto con todo lo demás, en un solo FOR UPDATE en orden de id.
+      const hermanas = dejaDeSerSet
+        ? (
+            await sequelize.query("SELECT id FROM variantes WHERE producto_id = :productoId", {
+              type: sequelize.QueryTypes.SELECT,
+              replacements: { productoId },
+              transaction,
+            })
+          ).map((f) => f.id)
+        : [];
+      const aBloquear = [
+        ...new Set([varianteId, ...pedidas.filter(Number.isInteger), ...hermanas]),
+      ].sort((a, b) => a - b);
       const bloqueadas = await sequelize.query(
-        `SELECT id, producto_id AS productoId FROM variantes
+        `SELECT id, producto_id AS productoId, activa FROM variantes
           WHERE id IN (:ids) ORDER BY id FOR UPDATE`,
         { type: sequelize.QueryTypes.SELECT, replacements: { ids: aBloquear }, transaction }
       );
@@ -169,7 +195,7 @@ class SequelizeComboRepository {
       if (!propia || propia.productoId !== productoId) return false;
 
       const componentes = await this.#leerVariantes(
-        aBloquear.filter((id) => id !== varianteId),
+        pedidas.filter((id) => Number.isInteger(id) && id !== varianteId),
         { transaction }
       );
       const ofrecidaPor = await this.#setsQueLaOfrecen(varianteId, { transaction, bloquear: true });
@@ -220,8 +246,76 @@ class SequelizeComboRepository {
         usuarioId,
       });
       if (filas.length > 0) await CambioCatalogo.bulkCreate(filas, { transaction });
-      return true;
+
+      if (!dejaDeSerSet || antes.length === 0) {
+        return { varianteDesactivada: false, productoDespublicado: false };
+      }
+      return this.#dejarDeVender({ productoId, varianteId, bloqueadas, usuarioId, transaction });
     });
+  }
+
+  /**
+   * @description Lo que pasa cuando una variante deja de ser set (W9): queda
+   * inactiva y, si era la última activa, el producto se despublica. Con su registro,
+   * en la transacción de `reemplazar`, con las variantes ya bloqueadas.
+   * @param {Object} params - Datos.
+   * @param {number} params.productoId - Producto.
+   * @param {number} params.varianteId - Variante que deja de ser set.
+   * @param {Array<{id: number, productoId: number, activa: *}>} params.bloqueadas -
+   *   Variantes bloqueadas (incluye todas las del producto).
+   * @param {number} params.usuarioId - Usuario, para el registro.
+   * @param {Object} params.transaction - Transacción.
+   * @returns {Promise<{varianteDesactivada: boolean, productoDespublicado: boolean}>}
+   *   Qué cambió.
+   */
+  async #dejarDeVender({ productoId, varianteId, bloqueadas, usuarioId, transaction }) {
+    const { sequelize, CambioCatalogo } = this.models;
+    /**
+     * @description Si una fila leída está activa (MySQL devuelve 1 o 0).
+     * @param {{activa: *}} v - Fila.
+     * @returns {boolean} true solo si es 1 o true.
+     */
+    const activa = (v) => v.activa === 1 || v.activa === true;
+    const propia = bloqueadas.find((v) => v.id === varianteId);
+    const otrasActivas = bloqueadas.filter(
+      (v) => v.productoId === productoId && v.id !== varianteId && activa(v)
+    );
+
+    const varianteDesactivada = activa(propia);
+    if (varianteDesactivada) {
+      await sequelize.query("UPDATE variantes SET activa = 0 WHERE id = :varianteId", {
+        replacements: { varianteId },
+        transaction,
+      });
+      const filas = filasDeVariante({
+        productoId,
+        varianteId,
+        antes: { activa: true },
+        cambios: { activa: false },
+        usuarioId,
+      });
+      if (filas.length > 0) await CambioCatalogo.bulkCreate(filas, { transaction });
+    }
+
+    let productoDespublicado = false;
+    if (otrasActivas.length === 0) {
+      // El producto, después de las variantes: el mismo orden del resto del sistema.
+      const [producto] = await sequelize.query(
+        "SELECT id, activo FROM productos WHERE id = :productoId FOR UPDATE",
+        { type: sequelize.QueryTypes.SELECT, replacements: { productoId }, transaction }
+      );
+      if (producto && activa({ activa: producto.activo })) {
+        await sequelize.query("UPDATE productos SET activo = 0 WHERE id = :productoId", {
+          replacements: { productoId },
+          transaction,
+        });
+        // La misma fila que registra cambiarEstadoProducto.
+        const filas = filasDeProducto({ productoId, activoAntes: true, activo: false, usuarioId });
+        if (filas.length > 0) await CambioCatalogo.bulkCreate(filas, { transaction });
+        productoDespublicado = true;
+      }
+    }
+    return { varianteDesactivada, productoDespublicado };
   }
 }
 

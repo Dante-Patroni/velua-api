@@ -158,3 +158,59 @@ describe("validarConfiguracion: forma y topes (C17)", () => {
     rechaza(() => validar({ nombre: "x" }), /hasta 5 partes/);
   });
 });
+
+describe("validarConfiguracion: el error dice qué opción falló (para marcarla en el panel)", () => {
+  /** Lo que lanza validar, o null. */
+  const errorDe = (fn) => {
+    try {
+      fn();
+      return null;
+    } catch (e) {
+      return e;
+    }
+  };
+
+  it.each([
+    [
+      "es otro set",
+      { componentes: componentes({ 13: { esSet: true } }) },
+      [12, 13],
+      "13",
+      "OPCION_ES_SET",
+    ],
+    ["es el set mismo", {}, [12, COMBO], String(COMBO), "OPCION_ES_EL_SET"],
+    ["no existe", {}, [12, 999], "999", "OPCION_INEXISTENTE"],
+    [
+      "no se vende",
+      { componentes: componentes({ 12: { activa: false } }) },
+      [12, 13],
+      "12",
+      "OPCION_NO_SE_VENDE",
+    ],
+  ])(
+    "una opción que %s: su id y el motivo, además del mensaje",
+    (_caso, datos, opciones, id, motivo) => {
+      const error = errorDe(() =>
+        validarConfiguracion({
+          comboVarianteId: COMBO,
+          partes: [parte({ opciones })],
+          componentes: datos.componentes ?? componentes(),
+          esOpcionDeOtroSet: false,
+        })
+      );
+
+      expect(error.message).toBe("DATOS_INVALIDOS");
+      expect(error.details).toEqual({
+        partes: expect.any(String),
+        opcion: id,
+        motivoOpcion: motivo,
+      });
+    }
+  );
+
+  it("un error que no es de una opción no nombra ninguna", () => {
+    const error = errorDe(() => validar([parte({ opciones: [12, 12] })]));
+
+    expect(Object.keys(error.details)).toEqual(["partes"]);
+  });
+});

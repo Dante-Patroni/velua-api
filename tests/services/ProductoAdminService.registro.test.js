@@ -17,6 +17,8 @@ const variante = (cambios = {}) => ({
   stock: 12,
   pesoGramos: 100,
   activa: 1,
+  // Ya convertido por el repositorio (booleanoDeMysql).
+  esSet: false,
   ...cambios,
 });
 
