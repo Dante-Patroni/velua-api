@@ -2999,6 +2999,38 @@
           ]
         },
         {
+          "name": "GET la categoría (editada)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer la categoría: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/categorias/{{categoria_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "categorias",
+                "{{categoria_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const c = pm.response.json();",
+                  "pm.test('Quedó editada', () => { pm.expect(c.nombre).to.eql('Prueba Newman editada'); pm.expect(c.descripcion).to.eql('Editada por la coleccion'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST /admin/categorias con slug tomado",
           "request": {
             "method": "POST",
@@ -3159,6 +3191,37 @@
                   "pm.test('Informa cuantos productos se ocultan', () => {",
                   "    pm.expect(c.cantidadProductos).to.be.a('number');",
                   "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET la categoría (desactivada)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer la categoría: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/categorias/{{categoria_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "categorias",
+                "{{categoria_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó desactivada', () => pm.expect(pm.response.json().activa).to.eql(false));"
                 ]
               }
             }
@@ -7801,7 +7864,7 @@
                 "ventas"
               ]
             },
-            "description": "Efecto: no guarda: es un reintento con la misma Idempotency-Key y devuelve la venta original (lo comprueba la respuesta). La misma clave, en mayúsculas: un UUID es el mismo valor.",
+            "description": "Efecto: «GET stock despues de la venta y los reintentos» comprueba que se descontó una sola unidad: el reintento con la misma Idempotency-Key no creó otra venta. La misma clave, en mayúsculas: un UUID es el mismo valor.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"cliente\": { \"nombre\": \"Prueba Newman Venta\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"retiro\" },\n  \"medioPago\": \"transferencia\",\n  \"totalEsperado\": \"{{ped_total}}\"\n}",
@@ -8084,7 +8147,7 @@
                 "ventas"
               ]
             },
-            "description": "Efecto: no guarda: es un reintento con la misma Idempotency-Key y devuelve el estado actual de la venta. Un reintento nunca crea otra venta, aunque la original se haya cancelado.",
+            "description": "Efecto: «GET stock despues del reintento de la venta cancelada» comprueba que el stock sigue en el original: el reintento no creó otra venta. Un reintento nunca crea otra venta, aunque la original se haya cancelado.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"cliente\": { \"nombre\": \"Prueba Newman Venta\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"retiro\" },\n  \"medioPago\": \"transferencia\",\n  \"totalEsperado\": \"{{ped_total}}\"\n}",
@@ -8103,6 +8166,40 @@
                 "exec": [
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));",
                   "pm.test('Devuelve el estado actual', () => pm.expect(pm.response.json().estadoPago).to.eql('cancelado'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET stock despues del reintento de la venta cancelada",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: si el reintento hubiera creado otra venta, habría descontado una unidad.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{ped_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{ped_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const id = Number(pm.collectionVariables.get('ped_variante_id'));",
+                  "const v = pm.response.json().variantes.find((x) => x.id === id);",
+                  "const original = Number(pm.collectionVariables.get('ped_stock_original'));",
+                  "pm.test('El reintento no descontó otra unidad', () => pm.expect(v.stock).to.eql(original + 0));"
                 ]
               }
             }
