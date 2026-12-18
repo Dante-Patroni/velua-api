@@ -148,6 +148,45 @@ const armar = (asunto, parrafos, enlace = null) => {
   return { asunto, html, texto };
 };
 
+/**
+ * @description Un texto de lo elegido en un set, en una sola línea y acotado. Los
+ * caracteres de control (un salto de línea en un nombre) se vuelven espacios: lo
+ * elegido no puede agregar líneas al mail. El HTML lo escapa `armar` (H8-3, Y4).
+ * @param {*} valor - Texto guardado.
+ * @param {number} largo - Máximo de caracteres.
+ * @returns {string} Texto en una línea.
+ */
+const enUnaLinea = (valor, largo) =>
+  String(valor ?? "")
+    .replace(/\p{Cc}/gu, " ")
+    .slice(0, largo);
+
+/**
+ * @description Las líneas de lo elegido en un set (H8-3), debajo de la línea del set.
+ * Un ítem sin `componentes` (uno común, o un mail encolado antes de H8-3) no suma
+ * nada. Si vienen, cada uno tiene que tener la forma esperada: si no, la plantilla
+ * lanza y el mail queda `fallido`, como con cualquier otro dato raro.
+ * @param {*} componentes - Lo elegido, como se guardó en la cola.
+ * @param {number} cantidad - Cuántos sets: con más de uno, se aclara que es cada set.
+ * @returns {string[]} Líneas, sin el salto final.
+ * @throws {ErrorPlantilla} ITEM_INVALIDO si lo elegido no tiene la forma esperada.
+ */
+const lineasDeSet = (componentes, cantidad) => {
+  if (componentes === undefined) return [];
+  if (!Array.isArray(componentes) || componentes.length === 0 || componentes.length > 50) {
+    throw new ErrorPlantilla("ITEM_INVALIDO");
+  }
+  const lineas = componentes.map((c) => {
+    const porSet = c?.cantidadPorSet;
+    if (!Number.isSafeInteger(porSet) || porSet < 1 || porSet > 10) {
+      throw new ErrorPlantilla("ITEM_INVALIDO");
+    }
+    const variante = c.variante ? ` (${enUnaLinea(c.variante, 80)})` : "";
+    return `   · ${enUnaLinea(c.parte, 60)}: ${porSet} × ${enUnaLinea(c.producto, 120)}${variante}`;
+  });
+  return cantidad > 1 ? ["   Cada set lleva:", ...lineas] : lineas;
+};
+
 /** Pie fijo de todo aviso a la dueña. */
 const PIE_AVISO = Object.freeze([
   "Este aviso no confirma el pago. Antes de preparar o despachar, verificalo en el panel.",
@@ -240,7 +279,8 @@ const PLANTILLAS = Object.freeze({
       const cantidad = Number.isSafeInteger(i?.cantidad) && i.cantidad > 0 ? i.cantidad : null;
       if (!cantidad) throw new ErrorPlantilla("ITEM_INVALIDO");
       const variante = i.variante ? ` (${String(i.variante).slice(0, 80)})` : "";
-      return `${cantidad} × ${String(i.producto ?? "").slice(0, 120)}${variante}: ${pesos(i.subtotal)}`;
+      const linea = `${cantidad} × ${String(i.producto ?? "").slice(0, 120)}${variante}: ${pesos(i.subtotal)}`;
+      return [linea, ...lineasDeSet(i.componentes, cantidad)].join("\n");
     });
     const total = pesos(d.totales?.total);
     const vence = d.medioPago === "transferencia" ? fechaHora(d.expiraEn) : null;

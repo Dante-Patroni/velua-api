@@ -29,6 +29,17 @@ class CatalogoRepository {
   async obtenerProductoPorSlug(_slug) {
     throw new Error("Metodo obtenerProductoPorSlug no implementado");
   }
+
+  /**
+   * @description Las partes de los sets entre esas variantes, con **solo las opciones
+   * que se venden** ese día (H8-3, C13).
+   * @param {number[]} _varianteIds - Variantes a mirar (sets o no).
+   * @param {string} _hoy - Día de negocio (AAAA-MM-DD), el mismo del cotizador.
+   * @returns {Promise<Map<number, Array<Object>>>} Partes de cada variante que es set.
+   */
+  async buscarSetsPublicos(_varianteIds, _hoy) {
+    throw new Error("Metodo buscarSetsPublicos no implementado");
+  }
 }
 
 module.exports = CatalogoRepository;

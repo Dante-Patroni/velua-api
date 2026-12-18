@@ -383,10 +383,61 @@ module.exports = {
           },
           hayStock: {
             type: "boolean",
-            description: "Si la variante tiene unidades disponibles.",
+            description:
+              "Si la variante tiene unidades disponibles. En un set (H8-3): si se puede armar con lo que hay entre sus opciones, repitiendo; el stock propio del set no cuenta.",
+          },
+          esSet: {
+            type: "boolean",
+            description: "Si es un set: se compra eligiendo una opción por cada lugar de cada parte (elecciones).",
+          },
+          partes: {
+            type: "array",
+            description: "Solo en un set; en una variante común, vacío.",
+            items: { $ref: "#/components/schemas/ParteSetPublica" },
           },
         },
-        required: ["id", "nombre", "precio", "hayStock"],
+        required: ["id", "nombre", "precio", "hayStock", "esSet", "partes"],
+      },
+      ParteSetPublica: {
+        type: "object",
+        description: "Una parte de un set: se eligen `cantidad` opciones de la lista (se pueden repetir).",
+        required: ["id", "nombre", "cantidad", "opciones"],
+        additionalProperties: false,
+        properties: {
+          id: { type: "integer", description: "El parteId de las elecciones.", example: 7 },
+          nombre: { type: "string", example: "Jabones" },
+          cantidad: { type: "integer", minimum: 1, maximum: 10, example: 2 },
+          opciones: {
+            type: "array",
+            description:
+              "Solo lo que se vende hoy: activo, publicado, de una categoría visible, ya a la venta y que no sea un set. Lo demás no aparece. Puede quedar vacía: entonces el set no se puede armar.",
+            items: { $ref: "#/components/schemas/OpcionSetPublica" },
+          },
+        },
+      },
+      OpcionSetPublica: {
+        type: "object",
+        description: "Una opción de una parte. Dice si hay, nunca cuánto.",
+        required: ["varianteId", "producto", "variante", "hayStock"],
+        additionalProperties: false,
+        properties: {
+          varianteId: { type: "integer", example: 12 },
+          producto: { type: "string", example: "Jabón de lavanda" },
+          variante: { type: "string", example: "100 g" },
+          hayStock: { type: "boolean" },
+        },
+      },
+      ComponentePedido: {
+        type: "object",
+        description: "Lo que se eligió en un set, congelado al vender: no cambia si después se cambia el set.",
+        required: ["parte", "producto", "variante", "cantidadPorSet"],
+        additionalProperties: false,
+        properties: {
+          parte: { type: "string", example: "Jabones" },
+          producto: { type: "string", example: "Jabón de lavanda" },
+          variante: { type: "string", example: "100 g" },
+          cantidadPorSet: { type: "integer", minimum: 1, maximum: 10, example: 2 },
+        },
       },
       ProductoListado: {
         type: "object",
@@ -1145,12 +1196,20 @@ module.exports = {
             type: "array",
             items: {
               type: "object",
+              required: ["producto", "variante", "cantidad", "precioUnitario", "subtotal", "esSet", "componentes"],
+              additionalProperties: false,
               properties: {
                 producto: { type: "string" },
                 variante: { type: "string" },
                 cantidad: { type: "integer" },
                 precioUnitario: { type: "string" },
                 subtotal: { type: "string" },
+                esSet: { type: "boolean" },
+                componentes: {
+                  type: "array",
+                  description: "Lo elegido en un set, en el orden de sus partes (lista plana: `parte` dice de cuál). En un ítem común, vacío.",
+                  items: { $ref: "#/components/schemas/ComponentePedido" },
+                },
               },
             },
           },
@@ -1291,7 +1350,8 @@ module.exports = {
             type: "array",
             items: {
               type: "object",
-              required: ["producto", "variante", "sku", "precioUnitario", "cantidad", "subtotal"],
+              required: ["producto", "variante", "sku", "precioUnitario", "cantidad", "subtotal", "esSet", "inconsistente", "componentes"],
+              additionalProperties: false,
               properties: {
                 producto: { type: "string" },
                 variante: { type: "string" },
@@ -1299,6 +1359,28 @@ module.exports = {
                 precioUnitario: { type: "string" },
                 cantidad: { type: "integer" },
                 subtotal: { type: "string" },
+                esSet: { type: "boolean" },
+                inconsistente: {
+                  type: "boolean",
+                  description:
+                    "true si es un set sin nada elegido o un ítem común con elegidos: el pedido está mal guardado. Revisalo antes de armar; cancelarlo responde PEDIDO_INCONSISTENTE.",
+                },
+                componentes: {
+                  type: "array",
+                  description: "Lo elegido en un set, congelado, en el orden de sus partes. En un ítem común, vacío.",
+                  items: {
+                    type: "object",
+                    required: ["parte", "varianteId", "producto", "variante", "cantidadPorSet"],
+                    additionalProperties: false,
+                    properties: {
+                      parte: { type: "string" },
+                      varianteId: { type: "integer" },
+                      producto: { type: "string" },
+                      variante: { type: "string" },
+                      cantidadPorSet: { type: "integer", minimum: 1, maximum: 10 },
+                    },
+                  },
+                },
               },
             },
           },

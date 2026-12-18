@@ -16,6 +16,47 @@ const camposDeVenta = (producto, hoy) => {
   };
 };
 /**
+ * @description Indica si un set se puede armar con lo que hay (H8-3, Y7): cada parte
+ * se llena con sus opciones públicas, repitiendo, con el stock de cada una: alcanza con
+ * que entre todas sumen lo que pide la parte. Un stock negativo no suma. Un set sin
+ * partes, o con una parte sin opciones, no se puede armar (C17).
+ * @param {Array<{cantidad: number, opciones: Array<{stock: number}>}>} partes - Partes
+ *   del set, con solo las opciones que se venden.
+ * @returns {boolean} true si se puede armar al menos un set.
+ */
+const sePuedeArmar = (partes) =>
+  partes.length > 0 &&
+  partes.every((p) => p.opciones.reduce((n, o) => n + Math.max(o.stock, 0), 0) >= p.cantidad);
+
+/**
+ * @description Si hay stock de una variante: la suya, o si es un set, si se puede armar.
+ * @param {Object} variante - Variante cruda.
+ * @param {Map<number, Array<Object>>} sets - Partes públicas de las variantes que son set.
+ * @returns {boolean} true si hay.
+ */
+const hayStockDe = (variante, sets) =>
+  sets.has(variante.id) ? sePuedeArmar(sets.get(variante.id)) : variante.stock > 0;
+
+/**
+ * @description Las partes de un set para la ficha. **K5:** de cada opción sale si hay,
+ * nunca cuánto (el número de stock queda para el panel).
+ * @param {Array<Object>} partes - Partes públicas del repositorio.
+ * @returns {Array<Object>} Partes con el contrato ParteSetPublica.
+ */
+const mapearPartes = (partes) =>
+  partes.map((p) => ({
+    id: p.id,
+    nombre: p.nombre,
+    cantidad: p.cantidad,
+    opciones: p.opciones.map((o) => ({
+      varianteId: o.id,
+      producto: o.producto,
+      variante: o.variante,
+      hayStock: o.stock > 0,
+    })),
+  }));
+
+/**
  * @description Recorta una categoría a los campos que expone el contrato.
  * @param {Object} categoria - Categoría cruda del repositorio.
  * @returns {Object} Categoría con los campos del contrato.
@@ -95,6 +136,11 @@ class CatalogoService {
     // y los campos de cada producto usan el mismo "hoy".
     const hoy = this.hoy();
     const { filas, total } = await this.catalogoRepository.listarProductos({ ...filtros, hoy });
+    // Los sets de toda la página en una sola llamada (Y8), con el mismo día (A1).
+    const sets = await this.#setsPublicos(
+      filas.flatMap((f) => (f.variantes ?? []).map((v) => v.id)),
+      hoy
+    );
     const datos = filas.map((json) => {
       let precioDesde = null;
       let precioAnteriorDesde = null;
@@ -109,7 +155,8 @@ class CatalogoService {
         // Asignación de la cadena original devuelta por BD
         precioDesde = masBarata.precio;
         precioAnteriorDesde = masBarata.precioAnterior || null;
-        hayStock = json.variantes.some((v) => v.stock > 0);
+        // Un set tiene stock 0 a propósito (K8): hay si se puede armar (Y7).
+        hayStock = json.variantes.some((v) => hayStockDe(v, sets));
       }
 
       return {
@@ -150,6 +197,12 @@ class CatalogoService {
       throw new Error("NO_ENCONTRADO");
     }
 
+    const hoy = this.hoy();
+    const sets = await this.#setsPublicos(
+      json.variantes.map((v) => v.id),
+      hoy
+    );
+
     // Mapeo estricto a ProductoDetalle
     return {
       id: json.id,
@@ -160,7 +213,7 @@ class CatalogoService {
       ingredientes: json.ingredientes,
       modoUso: json.modoUso,
       destacado: json.destacado,
-      ...camposDeVenta(json, this.hoy()),
+      ...camposDeVenta(json, hoy),
       categoria: mapearCategoria(json.categoria),
       imagenes: json.imagenes.map((img) => ({ url: img.url, alt: img.alt })),
       variantes: json.variantes.map((v) => ({
@@ -169,9 +222,22 @@ class CatalogoService {
         sku: v.sku,
         precio: v.precio, // String original
         precioAnterior: v.precioAnterior || null,
-        hayStock: v.stock > 0,
+        hayStock: hayStockDe(v, sets),
+        esSet: sets.has(v.id),
+        partes: sets.has(v.id) ? mapearPartes(sets.get(v.id)) : [],
       })),
     };
+  }
+
+  /**
+   * @description Las partes públicas de los sets entre esas variantes.
+   * @param {number[]} ids - Variantes.
+   * @param {string} hoy - El día de negocio de esta operación.
+   * @returns {Promise<Map<number, Array<Object>>>} Partes de cada set.
+   */
+  #setsPublicos(ids, hoy) {
+    if (ids.length === 0) return Promise.resolve(new Map());
+    return this.catalogoRepository.buscarSetsPublicos(ids, hoy);
   }
 }
 

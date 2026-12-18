@@ -11930,14 +11930,15 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/admin/productos/{{sv_set_producto_id}}",
+              "raw": "{{base_url}}/admin/productos/{{sv_set_producto_id}}/estado",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "admin",
                 "productos",
-                "{{sv_set_producto_id}}"
+                "{{sv_set_producto_id}}",
+                "estado"
               ]
             },
             "body": {
@@ -11956,7 +11957,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Queda desactivado de verdad', () => pm.expect(pm.response.json().activo).to.eql(false));"
                 ]
               }
             }
@@ -11973,14 +11975,15 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/admin/productos/{{sv_a_producto_id}}",
+              "raw": "{{base_url}}/admin/productos/{{sv_a_producto_id}}/estado",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "admin",
                 "productos",
-                "{{sv_a_producto_id}}"
+                "{{sv_a_producto_id}}",
+                "estado"
               ]
             },
             "body": {
@@ -11999,7 +12002,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Queda desactivado de verdad', () => pm.expect(pm.response.json().activo).to.eql(false));"
                 ]
               }
             }
@@ -12360,9 +12364,841 @@
           ]
         }
       ]
+    },
+    {
+      "name": "Catalogo y pedidos - Sets (H8-3)",
+      "description": "Lo que se muestra de un set: la ficha con sus partes y opciones (solo lo que se vende, hayStock booleano), la grilla con stock si se puede armar, y lo elegido en el seguimiento público y en el detalle del panel, con claves exactas. Crea sus propios productos; al final cancela el pedido y los desactiva. Termina con la sesión de admin.",
+      "item": [
+        {
+          "name": "POST /auth/login (admin, H8-3)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"{{admin_email}}\",\"password\":\"{{admin_password}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/productos (lo que se elige, H8-3)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"categoriaId\": {{categoria_id}}, \"nombre\": \"Jabón {{h83_marca}}\", \"variantes\": [{ \"nombre\": \"100 g\", \"precio\": \"1000\", \"stock\": 10 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('h83_marca', 'H83x' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const pr = pm.response.json();",
+                  "pm.collectionVariables.set('h83_a_producto_id', pr.id);",
+                  "pm.collectionVariables.set('h83_a_id', pr.variantes[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/productos (oculto, H8-3)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"categoriaId\": {{categoria_id}}, \"nombre\": \"Oculto {{h83_marca}}\", \"variantes\": [{ \"nombre\": \"100 g\", \"precio\": \"1000\", \"stock\": 10 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const pr = pm.response.json();",
+                  "pm.collectionVariables.set('h83_b_producto_id', pr.id);",
+                  "pm.collectionVariables.set('h83_b_id', pr.variantes[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/productos (el set, H8-3)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"categoriaId\": {{categoria_id}}, \"nombre\": \"Set {{h83_marca}}\", \"variantes\": [{ \"nombre\": \"Set\", \"precio\": \"9000\", \"stock\": 0 }]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const pr = pm.response.json();",
+                  "pm.collectionVariables.set('h83_set_producto_id', pr.id);",
+                  "pm.collectionVariables.set('h83_set_id', pr.variantes[0].id);",
+                  "pm.collectionVariables.set('h83_set_slug', pr.slug);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT combo (elegí 2 entre el jabón y el oculto)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_set_producto_id}}/variantes/{{h83_set_id}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_set_producto_id}}",
+                "variantes",
+                "{{h83_set_id}}",
+                "combo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"partes\": [{\"nombre\": \"Jabones\", \"cantidad\": 2, \"opciones\": [{{h83_a_id}}, {{h83_b_id}}]}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('h83_parte_id', pm.response.json().partes[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH desactivar el oculto (después de configurar)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_b_producto_id}}/estado",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_b_producto_id}}",
+                "estado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"activo\": false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Queda desactivado de verdad', () => pm.expect(pm.response.json().activo).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /productos/:slug (la ficha del set)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/productos/{{h83_set_slug}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "productos",
+                "{{h83_set_slug}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const [v] = pm.response.json().variantes;",
+                  "pm.test('Es set, y hay stock aunque el suyo sea 0', () => { pm.expect(v.esSet).to.eql(true); pm.expect(v.hayStock).to.eql(true); });",
+                  "pm.test('Claves exactas de la variante', () => pm.expect(Object.keys(v).sort()).to.eql(['esSet','hayStock','id','nombre','partes','precio','precioAnterior','sku']));",
+                  "const [parte] = v.partes;",
+                  "pm.test('Claves exactas de la parte', () => pm.expect(Object.keys(parte).sort()).to.eql(['cantidad','id','nombre','opciones']));",
+                  "pm.test('La parte es la configurada', () => { pm.expect(parte.id).to.eql(Number(pm.collectionVariables.get('h83_parte_id'))); pm.expect(parte.cantidad).to.eql(2); });",
+                  "pm.test('C13: solo la opción que se vende; el producto desactivado no aparece', () => pm.expect(parte.opciones.map((o) => o.varianteId)).to.eql([Number(pm.collectionVariables.get('h83_a_id'))]));",
+                  "pm.test('K5: claves exactas de la opción, sin número de stock', () => pm.expect(Object.keys(parte.opciones[0]).sort()).to.eql(['hayStock','producto','variante','varianteId']));",
+                  "pm.test('El oculto no aparece ni por nombre', () => pm.expect(pm.response.text()).to.not.include('Oculto ' + pm.collectionVariables.get('h83_marca')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /productos?q= (la grilla muestra el set con stock)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/productos?q={{h83_marca}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "productos"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{h83_marca}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json().datos.find((d) => d.slug === pm.collectionVariables.get('h83_set_slug'));",
+                  "pm.test('Está en la grilla', () => pm.expect(p).to.be.an('object'));",
+                  "pm.test('Y7: con stock, aunque su variante tenga 0', () => pm.expect(p.hayStock).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /cotizar con el set (H8-3)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"items\": [{ \"varianteId\": {{h83_set_id}}, \"cantidad\": 1, \"elecciones\": [{ \"parteId\": {{h83_parte_id}}, \"componentes\": [{{h83_a_id}}, {{h83_a_id}}] }] }], \"medioPago\": \"transferencia\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('h83_total', pm.response.json().totales.total);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /pedidos con el set (H8-3)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pedidos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pedidos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{h83_set_id}}, \"cantidad\": 1, \"elecciones\": [{ \"parteId\": {{h83_parte_id}}, \"componentes\": [{{h83_a_id}}, {{h83_a_id}}] }] }],\n  \"cliente\": { \"nombre\": \"Prueba Newman Sets\", \"email\": \"newman-h83@ejemplo.test\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"retiro\" },\n  \"medioPago\": \"transferencia\",\n  \"totalEsperado\": \"{{h83_total}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('h83_numero', pm.response.json().numero);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /pedidos/:numero (seguimiento con lo elegido)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pedidos/{{h83_numero}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pedidos",
+                "{{h83_numero}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const [i] = pm.response.json().items;",
+                  "pm.test('Claves exactas del ítem público', () => pm.expect(Object.keys(i).sort()).to.eql(['cantidad','componentes','esSet','precioUnitario','producto','subtotal','variante']));",
+                  "pm.test('Es set, con lo elegido congelado', () => { pm.expect(i.esSet).to.eql(true); pm.expect(i.componentes).to.eql([{ parte: 'Jabones', producto: 'Jabón ' + pm.collectionVariables.get('h83_marca'), variante: '100 g', cantidadPorSet: 2 }]); });",
+                  "pm.test('Y5: sin ids en lo público', () => pm.expect(pm.response.text()).to.not.match(/varianteId|pedidoItemId/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/pedidos (busca el pedido H8-3)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos?limite=50",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos"
+              ],
+              "query": [
+                {
+                  "key": "limite",
+                  "value": "50"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json().datos.find((d) => d.numero === pm.collectionVariables.get('h83_numero'));",
+                  "pm.test('Encuentra el pedido', () => pm.expect(p).to.be.an('object'));",
+                  "if (p) pm.collectionVariables.set('h83_pedido_id', p.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/pedidos/:id (detalle con lo elegido)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{h83_pedido_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{h83_pedido_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const [i] = pm.response.json().items;",
+                  "pm.test('Claves exactas del ítem del panel', () => pm.expect(Object.keys(i).sort()).to.eql(['cantidad','componentes','esSet','inconsistente','precioUnitario','producto','sku','subtotal','variante']));",
+                  "pm.test('Set consistente, con el id de lo elegido', () => { pm.expect(i.esSet).to.eql(true); pm.expect(i.inconsistente).to.eql(false); pm.expect(i.componentes[0].varianteId).to.eql(Number(pm.collectionVariables.get('h83_a_id'))); pm.expect(i.componentes[0].cantidadPorSet).to.eql(2); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT combo: cambiar el set después de vender (Y9)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_set_producto_id}}/variantes/{{h83_set_id}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_set_producto_id}}",
+                "variantes",
+                "{{h83_set_id}}",
+                "combo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"partes\": [{\"nombre\": \"Otra cosa\", \"cantidad\": 1, \"opciones\": [{{h83_a_id}}]}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/pedidos/:id (sigue mostrando lo vendido)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{h83_pedido_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{h83_pedido_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const [c] = pm.response.json().items[0].componentes;",
+                  "pm.test('Y9: lo congelado, no la configuración nueva', () => { pm.expect(c.parte).to.eql('Jabones'); pm.expect(c.cantidadPorSet).to.eql(2); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/pedidos/:id/cancelacion (H8-3)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{h83_pedido_id}}/cancelacion",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{h83_pedido_id}}",
+                "cancelacion"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"motivo\": \"Prueba de Newman con sets (H8-3)\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH desactivar el set (H8-3)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_set_producto_id}}/estado",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_set_producto_id}}",
+                "estado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"activo\": false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Queda desactivado de verdad', () => pm.expect(pm.response.json().activo).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH desactivar el jabón (H8-3)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_a_producto_id}}/estado",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_a_producto_id}}",
+                "estado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"activo\": false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Queda desactivado de verdad', () => pm.expect(pm.response.json().activo).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "variable": [
+    {
+      "key": "h83_marca",
+      "value": ""
+    },
+    {
+      "key": "h83_a_producto_id",
+      "value": ""
+    },
+    {
+      "key": "h83_a_id",
+      "value": ""
+    },
+    {
+      "key": "h83_b_producto_id",
+      "value": ""
+    },
+    {
+      "key": "h83_b_id",
+      "value": ""
+    },
+    {
+      "key": "h83_set_producto_id",
+      "value": ""
+    },
+    {
+      "key": "h83_set_id",
+      "value": ""
+    },
+    {
+      "key": "h83_set_slug",
+      "value": ""
+    },
+    {
+      "key": "h83_parte_id",
+      "value": ""
+    },
+    {
+      "key": "h83_total",
+      "value": ""
+    },
+    {
+      "key": "h83_numero",
+      "value": ""
+    },
+    {
+      "key": "h83_pedido_id",
+      "value": ""
+    },
     {
       "key": "envset_producto_id",
       "value": ""

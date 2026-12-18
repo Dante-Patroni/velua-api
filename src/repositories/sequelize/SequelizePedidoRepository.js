@@ -559,15 +559,42 @@ class SequelizePedidoRepository extends PedidoRepository {
   }
 
   /**
-   * @description Busca un pedido por su número público, con sus ítems.
+   * @description Los ítems de un pedido con lo elegido en cada set, congelado (H8-3).
+   * @returns {Object} Include de Sequelize.
+   */
+  #itemsConComponentes() {
+    return {
+      model: this.models.PedidoItem,
+      as: "items",
+      include: [{ model: this.models.PedidoItemComponente, as: "componentes" }],
+    };
+  }
+
+  /**
+   * @description Orden de los ítems y de lo elegido: por id, **explícito**. Sin
+   * `ORDER BY`, SQL no garantiza el orden, y el de lo elegido agrupa las partes
+   * (revisión del diseño H8-3, A2).
+   * @returns {Array<Array>} Orden de Sequelize.
+   */
+  #ordenDeItems() {
+    const items = { model: this.models.PedidoItem, as: "items" };
+    return [
+      [items, "id", "ASC"],
+      [items, { model: this.models.PedidoItemComponente, as: "componentes" }, "id", "ASC"],
+    ];
+  }
+
+  /**
+   * @description Busca un pedido por su número público, con sus ítems y lo elegido
+   * en cada set.
    * @param {string} numero - Número del pedido.
    * @returns {Promise<Object|null>} Pedido crudo, o null.
    */
   async buscarPorNumero(numero) {
     const pedido = await this.models.Pedido.findOne({
       where: { numero },
-      include: [{ model: this.models.PedidoItem, as: "items" }],
-      order: [[{ model: this.models.PedidoItem, as: "items" }, "id", "ASC"]],
+      include: [this.#itemsConComponentes()],
+      order: this.#ordenDeItems(),
     });
     return pedido ? pedido.toJSON() : null;
   }
@@ -639,12 +666,12 @@ class SequelizePedidoRepository extends PedidoRepository {
   async buscarParaPanel(id) {
     const pedido = await this.models.Pedido.findByPk(id, {
       include: [
-        { model: this.models.PedidoItem, as: "items" },
+        this.#itemsConComponentes(),
         { model: this.models.PedidoEvento, as: "eventos" },
         { model: this.models.ZonaEnvio, as: "zonaEnvio", attributes: ["id", "nombre"] },
       ],
       order: [
-        [{ model: this.models.PedidoItem, as: "items" }, "id", "ASC"],
+        ...this.#ordenDeItems(),
         [{ model: this.models.PedidoEvento, as: "eventos" }, "id", "ASC"],
       ],
     });
