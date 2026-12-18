@@ -836,7 +836,9 @@ module.exports = {
       },
       ProductoCambios: {
         type: "object",
-        description: "Solo se modifican los campos que vienen. No toca las variantes.",
+        description:
+          "Solo se modifican los campos que vienen. No toca las variantes. Un campo que no es de esta lista responde 400.",
+        additionalProperties: false,
         properties: {
           categoriaId: { type: "integer", minimum: 1 },
           nombre: { type: "string", minLength: 1, maxLength: 140 },

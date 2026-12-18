@@ -7,7 +7,10 @@ const ProductoAdminService = require("../services/ProductoAdminService");
 const ProductoAdminController = require("../controllers/ProductoAdminController");
 const { proteger } = require("../middlewares/proteger");
 const { salvoSoloStock, salvoDesactivar } = require("../middlewares/excepcionOperador");
-const { manejarErroresValidacion } = require("../middlewares/validacion");
+const {
+  manejarErroresValidacion,
+  manejarErroresValidacionEstricta,
+} = require("../middlewares/validacion");
 const { PERMISOS } = require("../config/permisos");
 
 const router = express.Router();
@@ -161,7 +164,9 @@ const validarActualizar = [
   campos.modoUso(),
   campos.destacado(),
   campos.disponibleDesde(),
-  manejarErroresValidacion,
+  // Estricta: una clave que no está acá responde 400, no 200 sin hacer nada (el
+  // hallazgo de H8-3: `{"activo": false}` acá no desactivaba; eso va en /estado).
+  manejarErroresValidacionEstricta,
 ];
 
 /**
@@ -298,6 +303,9 @@ router.post("/admin/productos", proteger(PERMISOS.CATALOGO_EDITAR), validarCrear
  *     description: >
  *       Solo se modifican los campos que vienen. NO toca las variantes: cada una
  *       tiene sus propios endpoints. Cambiar el nombre no cambia el slug.
+ *       Un campo que no es de esta lista responde 400 DATOS_INVALIDOS con ese campo
+ *       en `details` (por ejemplo `activo`, que se cambia en /estado): nunca 200 sin
+ *       hacer nada.
  *     security:
  *       - cookieAuth: []
  *     parameters:
@@ -498,6 +506,11 @@ router.patch(
     body("sku").optional({ values: "null" }).isString().trim().isLength({ max: 60 }),
     body("stock").optional().isInt({ min: 0 }),
     body("pesoGramos").optional({ values: "null" }).custom(esPesoValido).withMessage(MENSAJE_PESO),
+    // Los importes los valida el servicio (normalizarImporte, en centavos): acá solo
+    // se declaran como claves conocidas, para que no cuenten como claves de más
+    // (claude/diseno-claves-desconocidas.md, fase 1).
+    body("precio").optional(),
+    body("precioAnterior").optional({ values: "null" }),
     manejarErroresValidacion,
   ],
   controller.actualizarVariante

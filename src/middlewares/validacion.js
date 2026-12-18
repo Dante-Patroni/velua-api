@@ -1,29 +1,57 @@
 const { validationResult } = require("express-validator");
+const { clavesDeMas, registroCompartido, rutaDe } = require("./clavesDelCuerpo");
 
 /**
- * @description Centraliza los errores de express-validator y responde el contrato del proyecto.
- * Los errores se devuelven como objeto plano: { campo: "mensaje" }.
- * @param {import("express").Request} req - Request validada por las reglas previas.
- * @param {import("express").Response} res - Response de Express.
- * @param {import("express").NextFunction} next - Siguiente middleware.
- * @returns {import("express").Response|void} Responde DATOS_INVALIDOS o continua.
+ * @description Crea el cierre de validación de una ruta: los errores de
+ * express-validator con el contrato del proyecto, y las claves del cuerpo que ninguna
+ * regla conoce (claude/diseno-claves-desconocidas.md).
+ * @param {"registrar"|"rechazar"} modo - Con claves de más: `registrar` responde
+ *   igual que siempre y deja la ruta y los nombres en el log (fase 1); `rechazar`
+ *   responde 400 DATOS_INVALIDOS con cada clave en `details`.
+ * @param {{registrar: Function}} [registro] - Dónde se registran (para los tests).
+ * @returns {import("express").RequestHandler} Middleware.
  */
-const manejarErroresValidacion = (req, res, next) => {
-  const errores = validationResult(req);
+const crearCierreDeValidacion = (modo, registro = registroCompartido) => {
+  if (modo !== "registrar" && modo !== "rechazar") throw new Error("MODO_INVALIDO");
 
-  if (errores.isEmpty()) {
-    return next();
-  }
-
-  const details = {};
-  for (const e of errores.array()) {
-    const campo = e.path || e.param || "general";
-    if (!details[campo]) {
-      details[campo] = e.msg;
+  return (req, res, next) => {
+    const details = {};
+    for (const e of validationResult(req).array()) {
+      const campo = e.path || e.param || "general";
+      if (!details[campo]) {
+        details[campo] = e.msg;
+      }
     }
-  }
 
-  return res.status(400).json({ error: "DATOS_INVALIDOS", details });
+    const deMas = clavesDeMas(req);
+    if (deMas.length > 0) {
+      if (modo === "rechazar") {
+        for (const nombre of deMas) details[nombre] = "Campo no permitido";
+      } else {
+        registro.registrar(rutaDe(req), deMas);
+      }
+    }
+
+    if (Object.keys(details).length === 0) return next();
+    return res.status(400).json({ error: "DATOS_INVALIDOS", details });
+  };
 };
 
-module.exports = { manejarErroresValidacion };
+/**
+ * @description Cierre de validación de casi todas las rutas: los errores se
+ * devuelven como objeto plano ({ campo: "mensaje" }); las claves de más se registran
+ * sin cambiar la respuesta (fase 1).
+ */
+const manejarErroresValidacion = crearCierreDeValidacion("registrar");
+
+/**
+ * @description Cierre de validación de las rutas que ya rechazan claves de más
+ * (400). Cada una se declara en tests/routes/clavesDelCuerpo.test.js.
+ */
+const manejarErroresValidacionEstricta = crearCierreDeValidacion("rechazar");
+
+module.exports = {
+  manejarErroresValidacion,
+  manejarErroresValidacionEstricta,
+  crearCierreDeValidacion,
+};
