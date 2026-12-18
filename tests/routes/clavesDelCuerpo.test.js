@@ -16,6 +16,15 @@ const EXCEPCIONES = {
   "POST /webhooks/mercadopago": "El cuerpo lo define Mercado Pago, no nosotros",
 };
 
+/**
+ * Rutas con piezas de express-validator que no exponen sus campos (oneOf, checkExact),
+ * con cuántas tiene cada una. Las de hoy son checkExact: rechazan lo que no conocen.
+ */
+const OPACAS = {
+  "PUT /admin/productos/:id/variantes/:varianteId/combo": 1,
+  "POST /admin/envios/cotizacion": 1,
+};
+
 const ESCRIBEN = ["post", "put", "patch"];
 
 jest.setTimeout(30000);
@@ -83,6 +92,41 @@ describe("claves del cuerpo en todas las rutas que escriben", () => {
     for (const regla of ruta.handlers.filter((h) => h.builder !== undefined)) await regla.run(req);
 
     expect(clavesDeMas(req)).toEqual(["activa"]);
+  });
+
+  test("ninguna regla mira el cuerpo entero: sin body() sin campo ni comodín de primer nivel", () => {
+    // Las claves conocidas salen de matchedData: una regla sobre todo el cuerpo
+    // (`body()`, `body("*")`, o `checkSchema` con "*") las haría conocidas a todas, y el
+    // registro dejaría de ver claves de más sin avisar (revisión del mentor, #140).
+    // Lo anidado con comodín («items.*.varianteId») sí vale: su primer tramo tiene nombre.
+    const ciegas = [];
+    for (const { clave, handlers } of rutas) {
+      for (const h of handlers.filter((x) => x.builder !== undefined)) {
+        const { fields, locations } = h.builder.build();
+        if (!locations.includes("body")) continue;
+        for (const campo of fields) {
+          const primero = campo.split(/[.[]/)[0];
+          if (primero === "" || primero === "*") ciegas.push(`${clave}: "${campo}"`);
+        }
+      }
+    }
+
+    expect(ciegas).toEqual([]);
+  });
+
+  test("las piezas de express-validator que no se pueden revisar están declaradas", () => {
+    // oneOf y checkExact son runners sin `builder`: este test no puede ver sus campos.
+    // Un oneOf podría esconder una regla sobre todo el cuerpo. Por eso cada ruta que
+    // use uno se declara en OPACAS, con qué es, a la vista de la revisión.
+    const opacas = {};
+    for (const { clave, handlers } of rutas) {
+      const n = handlers.filter(
+        (h) => typeof h.run === "function" && h.builder === undefined
+      ).length;
+      if (n > 0) opacas[clave] = n;
+    }
+
+    expect(opacas).toEqual(OPACAS);
   });
 
   test("ninguna ruta tiene los dos cierres", () => {
