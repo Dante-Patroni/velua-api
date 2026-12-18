@@ -60,17 +60,21 @@ class SequelizeComboRepository {
    * @description Partes guardadas de un set, con sus opciones ordenadas.
    * @param {number} comboVarianteId - Variante del set.
    * @param {import("sequelize").Transaction} [transaction] - Transacción.
+   * @param {{bloquear?: boolean}} [opciones] - bloquear: lee con FOR UPDATE. Dentro de
+   *   `reemplazar` es obligatorio: una lectura común lee la foto de REPEATABLE READ, que
+   *   puede ser de antes de esperar el bloqueo y no ver partes que otra transacción
+   *   guardó mientras tanto. La lectura bloqueante lee el último commit.
    * @returns {Promise<Array<{id: number, nombre: string, cantidad: number, orden: number,
    *   opciones: number[]}>>} Las partes, en orden.
    */
-  async #leerPartes(comboVarianteId, transaction) {
+  async #leerPartes(comboVarianteId, transaction, { bloquear = false } = {}) {
     const { sequelize } = this.models;
     const filas = await sequelize.query(
       `SELECT cp.id, cp.nombre, cp.cantidad, cp.orden, co.componente_variante_id AS opcion
          FROM combo_partes cp
          LEFT JOIN combo_opciones co ON co.parte_id = cp.id
         WHERE cp.combo_variante_id = :comboVarianteId
-        ORDER BY cp.orden, co.componente_variante_id`,
+        ORDER BY cp.orden, co.componente_variante_id${bloquear ? " FOR UPDATE" : ""}`,
       { type: sequelize.QueryTypes.SELECT, replacements: { comboVarianteId }, transaction }
     );
     const partes = new Map();
@@ -174,6 +178,11 @@ class SequelizeComboRepository {
     return sequelize.transaction(async (transaction) => {
       // Para dejar de ser set hacen falta las otras presentaciones del producto: se
       // bloquean junto con todo lo demás, en un solo FOR UPDATE en orden de id.
+      // Ojo: esta es la primera lectura común de la transacción y fija la foto de
+      // REPEATABLE READ antes de esperar el bloqueo. Todo lo que se lea después para
+      // decidir tiene que ser bloqueante (FOR UPDATE / FOR SHARE). La lista de ids sale
+      // de esa foto: solo puede faltar una presentación creada en ese instante, y el
+      // efecto sería despublicar de más, que es el lado seguro. Se acepta.
       const hermanas = dejaDeSerSet
         ? (
             await sequelize.query("SELECT id FROM variantes WHERE producto_id = :productoId", {
@@ -206,7 +215,9 @@ class SequelizeComboRepository {
         esOpcionDeOtroSet: ofrecidaPor.length > 0,
       });
 
-      const antes = await this.#leerPartes(varianteId, transaction);
+      // Bloqueante: se borran en la línea siguiente, y tiene que ver las partes que otra
+      // pestaña guardó mientras esta esperaba (la foto la fijó la lectura de hermanas).
+      const antes = await this.#leerPartes(varianteId, transaction, { bloquear: true });
       await sequelize.query("DELETE FROM combo_partes WHERE combo_variante_id = :varianteId", {
         replacements: { varianteId },
         transaction,

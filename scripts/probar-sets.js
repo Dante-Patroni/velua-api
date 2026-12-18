@@ -23,6 +23,8 @@
  * 8. **W9 con otra presentación activa:** dejar de ser set desactiva solo esa
  *    variante; el producto sigue publicado con la otra.
  * 9. Partes vacías sobre una presentación que nunca fue set no desactiva nada.
+ * 10. **Carrera W9:** otra transacción convierte la variante en set mientras esta la
+ *    deja de ser: igual queda inactiva, y el registro muestra las partes borradas.
  *
  * Crea sus propias filas y las borra al terminar.
  *
@@ -376,6 +378,62 @@ const USUARIO = 1;
       `9: desactivó algo que nunca fue set: ${JSON.stringify({ v: b9.activa, p: pb9.activo })}`
     );
     console.log("✓ 9: partes vacías sobre algo que nunca fue set no desactiva nada");
+
+    // 10. Carrera: otra pestaña convierte X en set mientras esta lo deja de ser.
+    // T2 (la otra) tiene X bloqueada; T1 (dejar de ser set) lee las hermanas, con eso
+    // fija la foto de REPEATABLE READ, y espera. T2 guarda las partes y confirma. T1
+    // tiene que ver esas partes (lectura bloqueante), borrarlas, registrarlas y
+    // desactivar X: si las leyera de la foto, diría «nunca fue set» y X seguiría a la
+    // venta con su stock dormido (W9).
+    const x = await crear("Carrera");
+    const t2 = await db.sequelize.transaction();
+    await db.sequelize.query("SELECT id FROM variantes WHERE id = :id FOR UPDATE", {
+      transaction: t2,
+      replacements: { id: x.id },
+    });
+    const t1 = guardar(x, []).then(
+      (r) => ({ r }),
+      (e) => ({ e })
+    );
+    // T1 ya leyó las hermanas (fijó la foto) y espera el bloqueo de X.
+    await new Promise((r) => setTimeout(r, 700));
+    const [parteX] = await db.sequelize.query(
+      "INSERT INTO combo_partes (combo_variante_id, nombre, cantidad, orden) VALUES (:id, 'Uno', 1, 0)",
+      { type: db.sequelize.QueryTypes.INSERT, replacements: { id: x.id }, transaction: t2 }
+    );
+    await db.sequelize.query(
+      "INSERT INTO combo_opciones (parte_id, componente_variante_id) VALUES (:parte, :opcion)",
+      { replacements: { parte: parteX, opcion: a.id }, transaction: t2 }
+    );
+    await t2.commit();
+    const { r: r10, e: e10 } = await t1;
+    exigir(!e10, `10: falló: ${e10?.message}`);
+    const [x10, px10, partesX] = await Promise.all([
+      db.Variante.findByPk(x.id, { raw: true }),
+      db.Producto.findByPk(x.productoId, { raw: true }),
+      db.sequelize.query("SELECT id FROM combo_partes WHERE combo_variante_id = :id", {
+        type: db.sequelize.QueryTypes.SELECT,
+        replacements: { id: x.id },
+      }),
+    ]);
+    const registroX = await registro(x);
+    exigir(
+      r10.varianteDesactivada === true &&
+        r10.productoDespublicado === true &&
+        !x10.activa &&
+        !px10.activo &&
+        partesX.length === 0,
+      `10: X sigue a la venta: ${JSON.stringify({ r: [r10.varianteDesactivada, r10.productoDespublicado], v: x10.activa, p: px10.activo, partes: partesX.length })}`
+    );
+    exigir(
+      registroX.some(
+        (f) => f.campo === "combo_unidades" && f.valorAnterior === "1" && f.valorNuevo === "0"
+      ),
+      `10: el registro no muestra las partes de la otra pestaña: ${JSON.stringify(registroX)}`
+    );
+    console.log(
+      "✓ 10: si otra pestaña lo convierte en set mientras tanto, igual lo deja inactivo y registra esas partes"
+    );
   } catch (error) {
     fallo = error;
   } finally {
