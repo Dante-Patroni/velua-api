@@ -2294,6 +2294,45 @@
           ]
         },
         {
+          "name": "GET el producto (la variante quedó como se pidió) · PATCH stock (restaurar)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{ped_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{ped_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const esperado = JSON.parse(pm.variables.replaceIn(\"{\\\"stock\\\": {{ped_stock_original}}}\"));",
+                  "const v = pm.response.json().variantes.find((x) => x.id === Number(pm.collectionVariables.get('ped_variante_id')));",
+                  "pm.test('La variante quedó como se pidió', () => {",
+                  "  pm.expect(v).to.be.an('object');",
+                  "  for (const [campo, valor] of Object.entries(esperado)) {",
+                  "    if (campo === 'precio' || campo === 'precioAnterior') pm.expect(Number(v[campo])).to.eql(Number(valor));",
+                  "    else pm.expect(v[campo]).to.eql(valor);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST /auth/logout (pedidos)",
           "request": {
             "method": "POST",
@@ -2323,6 +2362,7 @@
         {
           "name": "POST /arrepentimientos completo",
           "request": {
+            "description": "Efecto: «GET /admin/arrepentimientos» la busca por su código y comprueba cómo se guardó.",
             "method": "POST",
             "header": [
               {
@@ -2364,6 +2404,7 @@
         {
           "name": "POST /arrepentimientos sin numero de pedido",
           "request": {
+            "description": "Efecto: «GET /admin/arrepentimientos» la busca por su código y comprueba que se guardó sin número de pedido.",
             "method": "POST",
             "header": [
               {
@@ -2393,7 +2434,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Responde 201', () => pm.response.to.have.status(201));",
-                  "pm.test('Es otro código', () => pm.expect(pm.response.json().codigo).to.not.eql(pm.collectionVariables.get('arr_codigo')));"
+                  "pm.test('Es otro código', () => pm.expect(pm.response.json().codigo).to.not.eql(pm.collectionVariables.get('arr_codigo')));",
+                  "pm.collectionVariables.set('arr_codigo_sin_numero', pm.response.json().codigo);"
                 ]
               }
             }
@@ -4751,7 +4793,9 @@
                   "    pm.expect(s.email).to.eql('prueba@newman.test');",
                   "    pm.expect(s.motivo).to.eql(null);",
                   "    pm.expect(s.estado).to.eql('recibido');",
-                  "});"
+                  "});",
+                  "const sn = r.datos.find((d) => d.codigo === pm.collectionVariables.get('arr_codigo_sin_numero'));",
+                  "pm.test('También guardó la que vino sin número de pedido', () => { pm.expect(sn).to.be.an('object'); pm.expect(sn.pedidoNumero).to.eql(null); pm.expect(sn.email).to.eql('prueba@newman.test'); });"
                 ]
               }
             }
@@ -4999,6 +5043,7 @@
         }
       ],
       "request": {
+        "description": "Efecto: «PUT /auth/contrasena (volver a la original)» usa la nueva como actual: si el cambio no se hubiera guardado, ese paso fallaría.",
         "method": "PUT",
         "header": [{ "key": "Content-Type", "value": "application/json" }],
         "url": { "raw": "{{base_url}}/auth/contrasena", "host": ["{{base_url}}"], "path": ["auth", "contrasena"] },
@@ -5059,6 +5104,7 @@
         }
       ],
       "request": {
+        "description": "Efecto: «POST /auth/login con la original (restaurada)» entra con la original.",
         "method": "PUT",
         "header": [{ "key": "Content-Type", "value": "application/json" }],
         "url": { "raw": "{{base_url}}/auth/contrasena", "host": ["{{base_url}}"], "path": ["auth", "contrasena"] },
@@ -6255,6 +6301,45 @@
           ]
         },
         {
+          "name": "GET el producto (la variante quedó como se pidió) · PATCH stock (restaurar despues de cancelar)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{ped_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{ped_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const esperado = JSON.parse(pm.variables.replaceIn(\"{\\\"stock\\\": {{ped_stock_original}}}\"));",
+                  "const v = pm.response.json().variantes.find((x) => x.id === Number(pm.collectionVariables.get('ped_variante_id')));",
+                  "pm.test('La variante quedó como se pidió', () => {",
+                  "  pm.expect(v).to.be.an('object');",
+                  "  for (const [campo, valor] of Object.entries(esperado)) {",
+                  "    if (campo === 'precio' || campo === 'precioAnterior') pm.expect(Number(v[campo])).to.eql(Number(valor));",
+                  "    else pm.expect(v[campo]).to.eql(valor);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST aviso de un pedido cancelado",
           "request": {
             "method": "POST",
@@ -6556,6 +6641,36 @@
           ]
         },
         {
+          "name": "GET el seguimiento · POST /pedidos (segundo pedido, para confirmar el pago)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/pedidos/{{ped2_numero}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pedidos",
+                "{{ped2_numero}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('El pedido existe con su número', () => { pm.expect(pm.response.json().numero).to.eql(pm.collectionVariables.get('ped2_numero')); pm.expect(pm.response.json().items.length).to.be.above(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "GET /admin/pedidos (buscar el segundo pedido)",
           "request": {
             "method": "GET",
@@ -6815,6 +6930,45 @@
                   "const id = Number(pm.collectionVariables.get('ped_variante_id'));",
                   "const v = pm.response.json().variantes.find((x) => x.id === id);",
                   "pm.test('El stock volvio al original', () => pm.expect(v.stock).to.eql(Number(pm.collectionVariables.get('ped_stock_original'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el producto (la variante quedó como se pidió) · PATCH stock (restaurar despues de confirmar)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{ped_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{ped_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const esperado = JSON.parse(pm.variables.replaceIn(\"{\\\"stock\\\": {{ped_stock_original}}}\"));",
+                  "const v = pm.response.json().variantes.find((x) => x.id === Number(pm.collectionVariables.get('ped_variante_id')));",
+                  "pm.test('La variante quedó como se pidió', () => {",
+                  "  pm.expect(v).to.be.an('object');",
+                  "  for (const [campo, valor] of Object.entries(esperado)) {",
+                  "    if (campo === 'precio' || campo === 'precioAnterior') pm.expect(Number(v[campo])).to.eql(Number(valor));",
+                  "    else pm.expect(v[campo]).to.eql(valor);",
+                  "  }",
+                  "});"
                 ]
               }
             }
@@ -7592,6 +7746,38 @@
           ]
         },
         {
+          "name": "GET la venta · POST /admin/ventas (transferencia, retiro)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{venta_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test('Quedó guardada como venta del panel', () => { pm.expect(p.canal).to.eql('panel'); pm.expect(p.items).to.have.length(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST /admin/ventas reintento (misma clave, misma venta)",
           "request": {
             "method": "POST",
@@ -7615,7 +7801,7 @@
                 "ventas"
               ]
             },
-            "description": "La misma clave, en mayúsculas: un UUID es el mismo valor.",
+            "description": "Efecto: no guarda: es un reintento con la misma Idempotency-Key y devuelve la venta original (lo comprueba la respuesta). La misma clave, en mayúsculas: un UUID es el mismo valor.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"cliente\": { \"nombre\": \"Prueba Newman Venta\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"retiro\" },\n  \"medioPago\": \"transferencia\",\n  \"totalEsperado\": \"{{ped_total}}\"\n}",
@@ -7811,6 +7997,37 @@
           ]
         },
         {
+          "name": "GET el pedido (cancelado) · POST cancelacion de la venta (restaura el stock)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{venta_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó cancelado', () => pm.expect(pm.response.json().estadoPedido).to.eql('cancelado'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "GET stock despues de cancelar la venta",
           "request": {
             "method": "GET",
@@ -7867,7 +8084,7 @@
                 "ventas"
               ]
             },
-            "description": "Un reintento nunca crea otra venta, aunque la original se haya cancelado.",
+            "description": "Efecto: no guarda: es un reintento con la misma Idempotency-Key y devuelve el estado actual de la venta. Un reintento nunca crea otra venta, aunque la original se haya cancelado.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"cliente\": { \"nombre\": \"Prueba Newman Venta\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"retiro\" },\n  \"medioPago\": \"transferencia\",\n  \"totalEsperado\": \"{{ped_total}}\"\n}",
@@ -8208,6 +8425,38 @@
           ]
         },
         {
+          "name": "GET la venta · POST /admin/ventas (efectivo, con el total cotizado)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_efectivo_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{venta_efectivo_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test('Quedó guardada como venta del panel', () => { pm.expect(p.canal).to.eql('panel'); pm.expect(p.items).to.have.length(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST /admin/ventas (transferencia, con el total cotizado)",
           "request": {
             "method": "POST",
@@ -8254,6 +8503,38 @@
           ]
         },
         {
+          "name": "GET la venta · POST /admin/ventas (transferencia, con el total cotizado)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_transferencia_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{venta_transferencia_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test('Quedó guardada como venta del panel', () => { pm.expect(p.canal).to.eql('panel'); pm.expect(p.items).to.have.length(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST cancelacion de la venta cotizada (efectivo)",
           "request": {
             "method": "POST",
@@ -8292,6 +8573,37 @@
           ]
         },
         {
+          "name": "GET el pedido (cancelado) · POST cancelacion de la venta cotizada (efectivo)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_efectivo_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{venta_efectivo_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó cancelado', () => pm.expect(pm.response.json().estadoPedido).to.eql('cancelado'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST cancelacion de la venta cotizada (transferencia)",
           "request": {
             "method": "POST",
@@ -8324,6 +8636,37 @@
                 "exec": [
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));",
                   "pm.test('Cancela la venta', () => pm.expect(pm.response.json()).to.eql({ cancelado: true, numero: pm.collectionVariables.get('venta_transferencia_numero') }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el pedido (cancelado) · POST cancelacion de la venta cotizada (transferencia)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_transferencia_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{venta_transferencia_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó cancelado', () => pm.expect(pm.response.json().estadoPedido).to.eql('cancelado'));"
                 ]
               }
             }
@@ -8397,6 +8740,38 @@
                   "pm.test('En efectivo, pendiente', () => { pm.expect(v.medioPago).to.eql('efectivo'); pm.expect(v.estadoPago).to.eql('pendiente'); });",
                   "pm.collectionVariables.set('venta_cobro_id', v.id);",
                   "pm.collectionVariables.set('venta_cobro_total', v.total);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET la venta · POST /admin/ventas (efectivo, para cobrar despues)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{venta_cobro_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{venta_cobro_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test('Quedó guardada como venta del panel', () => { pm.expect(p.canal).to.eql('panel'); pm.expect(p.items).to.have.length(1); });"
                 ]
               }
             }
@@ -9420,6 +9795,45 @@
           ]
         },
         {
+          "name": "GET el producto (la variante quedó como se pidió) · PATCH variante con solo stock como operador",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{ped_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{ped_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const esperado = JSON.parse(pm.variables.replaceIn(\"{\\\"stock\\\": {{op_stock_actual}}}\"));",
+                  "const v = pm.response.json().variantes.find((x) => x.id === Number(pm.collectionVariables.get('ped_variante_id')));",
+                  "pm.test('La variante quedó como se pidió', () => {",
+                  "  pm.expect(v).to.be.an('object');",
+                  "  for (const [campo, valor] of Object.entries(esperado)) {",
+                  "    if (campo === 'precio' || campo === 'precioAnterior') pm.expect(Number(v[campo])).to.eql(Number(valor));",
+                  "    else pm.expect(v[campo]).to.eql(valor);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "PATCH variante con precio como operador",
           "request": {
             "method": "PATCH",
@@ -9927,6 +10341,37 @@
           ]
         },
         {
+          "name": "GET el producto (activo false) · PATCH estado del producto en false como operador (sacar de la venta)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{ped_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{ped_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó activo en false', () => pm.expect(pm.response.json().activo).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST /auth/login (admin, catálogo)",
           "request": {
             "method": "POST",
@@ -10014,6 +10459,37 @@
           ]
         },
         {
+          "name": "GET el producto (activo true) · PATCH estado del producto en true como admin (lo vuelve a publicar)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{ped_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{ped_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó activo en true', () => pm.expect(pm.response.json().activo).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "PATCH variante con stock, nombre y precio como admin (los mismos valores)",
           "request": {
             "method": "PATCH",
@@ -10054,6 +10530,45 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el producto (la variante quedó como se pidió) · PATCH variante con stock, nombre y precio como admin (los mismos valores)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{ped_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{ped_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const esperado = JSON.parse(pm.variables.replaceIn(\"{\\\"stock\\\": {{op_stock_actual}}, \\\"nombre\\\": \\\"{{op_nombre}}\\\", \\\"precio\\\": \\\"{{op_precio}}\\\"}\"));",
+                  "const v = pm.response.json().variantes.find((x) => x.id === Number(pm.collectionVariables.get('ped_variante_id')));",
+                  "pm.test('La variante quedó como se pidió', () => {",
+                  "  pm.expect(v).to.be.an('object');",
+                  "  for (const [campo, valor] of Object.entries(esperado)) {",
+                  "    if (campo === 'precio' || campo === 'precioAnterior') pm.expect(Number(v[campo])).to.eql(Number(valor));",
+                  "    else pm.expect(v[campo]).to.eql(valor);",
+                  "  }",
+                  "});"
                 ]
               }
             }
@@ -10871,6 +11386,41 @@
           ]
         },
         {
+          "name": "GET el combo · PUT combo sin partes (deja de ser set)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{set_producto_id}}/variantes/{{set_variante_id}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{set_producto_id}}",
+                "variantes",
+                "{{set_variante_id}}",
+                "combo"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Quedó como se configuró', () => { pm.expect(r.esSet).to.eql(false); pm.expect(r.partes.map((x) => x.nombre)).to.eql([]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "DELETE el producto del set",
           "request": {
             "method": "DELETE",
@@ -10899,6 +11449,36 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Responde 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el producto (ya no existe) · DELETE el producto del set",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{set_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{set_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Ya no existe: 404', () => pm.expect(pm.response.code).to.eql(404));"
                 ]
               }
             }
@@ -11484,6 +12064,36 @@
           ]
         },
         {
+          "name": "GET el seguimiento · POST /pedidos con el set (tienda)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/pedidos/{{sv_pedido_numero}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pedidos",
+                "{{sv_pedido_numero}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('El pedido existe con su número', () => { pm.expect(pm.response.json().numero).to.eql(pm.collectionVariables.get('sv_pedido_numero')); pm.expect(pm.response.json().items.length).to.be.above(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "GET el producto elegido (descontó 2)",
           "request": {
             "method": "GET",
@@ -11727,6 +12337,38 @@
           ]
         },
         {
+          "name": "GET la venta · POST /admin/ventas con el set (efectivo, pendiente)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{sv_venta_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{sv_venta_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test('Quedó guardada como venta del panel', () => { pm.expect(p.canal).to.eql('panel'); pm.expect(p.items).to.have.length(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "GET el producto elegido (descontó 2 más)",
           "request": {
             "method": "GET",
@@ -11806,6 +12448,37 @@
           ]
         },
         {
+          "name": "GET el pedido (cancelado) · POST /admin/pedidos/:id/cancelacion (pedido de la tienda)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{sv_pedido_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{sv_pedido_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó cancelado', () => pm.expect(pm.response.json().estadoPedido).to.eql('cancelado'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST /admin/pedidos/:id/cancelacion (venta del panel)",
           "request": {
             "method": "POST",
@@ -11844,6 +12517,37 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el pedido (cancelado) · POST /admin/pedidos/:id/cancelacion (venta del panel)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{sv_venta_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{sv_venta_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó cancelado', () => pm.expect(pm.response.json().estadoPedido).to.eql('cancelado'));"
                 ]
               }
             }
@@ -11965,6 +12669,37 @@
           ]
         },
         {
+          "name": "GET el producto (activo false) · PATCH desactivar el set",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{sv_set_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{sv_set_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó activo en false', () => pm.expect(pm.response.json().activo).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "PATCH desactivar lo que se elige",
           "request": {
             "method": "PATCH",
@@ -12004,6 +12739,37 @@
                 "exec": [
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));",
                   "pm.test('Queda desactivado de verdad', () => pm.expect(pm.response.json().activo).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el producto (activo false) · PATCH desactivar lo que se elige",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{sv_a_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{sv_a_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó activo en false', () => pm.expect(pm.response.json().activo).to.eql(false));"
                 ]
               }
             }
@@ -12103,6 +12869,39 @@
           ]
         },
         {
+          "name": "GET el producto creado · POST /admin/productos (un set de 800 g)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{envset_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{envset_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const pr = pm.response.json();",
+                  "const v = pr.variantes.find((x) => x.id === Number(pm.collectionVariables.get('envset_variante_id')));",
+                  "pm.test('Quedó guardado como se pidió', () => { pm.expect(pr.activo).to.eql(true); pm.expect(v.stock).to.eql(0); pm.expect(Number(v.precio)).to.eql(9000); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST /admin/envios/cotizacion con la variante antes de ser set",
           "request": {
             "method": "POST",
@@ -12189,6 +12988,41 @@
                 "exec": [
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));",
                   "pm.test('Es set', () => pm.expect(pm.response.json().esSet).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el combo · PUT combo (ahora es set)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{envset_producto_id}}/variantes/{{envset_variante_id}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{envset_producto_id}}",
+                "variantes",
+                "{{envset_variante_id}}",
+                "combo"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Quedó como se configuró', () => { pm.expect(r.esSet).to.eql(true); pm.expect(r.partes.map((x) => x.nombre)).to.eql([\"Jabones\"]); });"
                 ]
               }
             }
@@ -12330,6 +13164,41 @@
           ]
         },
         {
+          "name": "GET el combo · PUT combo sin partes (deja de ser set)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{envset_producto_id}}/variantes/{{envset_variante_id}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{envset_producto_id}}",
+                "variantes",
+                "{{envset_variante_id}}",
+                "combo"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Quedó como se configuró', () => { pm.expect(r.esSet).to.eql(false); pm.expect(r.partes.map((x) => x.nombre)).to.eql([]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "DELETE el set",
           "request": {
             "method": "DELETE",
@@ -12358,6 +13227,36 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Responde 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el producto (ya no existe) · DELETE el set",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{envset_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{envset_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Ya no existe: 404', () => pm.expect(pm.response.code).to.eql(404));"
                 ]
               }
             }
@@ -12466,6 +13365,39 @@
           ]
         },
         {
+          "name": "GET el producto creado · POST /admin/productos (lo que se elige, H8-3)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_a_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_a_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const pr = pm.response.json();",
+                  "const v = pr.variantes.find((x) => x.id === Number(pm.collectionVariables.get('h83_a_id')));",
+                  "pm.test('Quedó guardado como se pidió', () => { pm.expect(pr.activo).to.eql(true); pm.expect(v.stock).to.eql(10); pm.expect(Number(v.precio)).to.eql(1000); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST /admin/productos (oculto, H8-3)",
           "request": {
             "method": "POST",
@@ -12505,6 +13437,39 @@
                   "const pr = pm.response.json();",
                   "pm.collectionVariables.set('h83_b_producto_id', pr.id);",
                   "pm.collectionVariables.set('h83_b_id', pr.variantes[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el producto creado · POST /admin/productos (oculto, H8-3)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_b_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_b_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const pr = pm.response.json();",
+                  "const v = pr.variantes.find((x) => x.id === Number(pm.collectionVariables.get('h83_b_id')));",
+                  "pm.test('Quedó guardado como se pidió', () => { pm.expect(pr.activo).to.eql(true); pm.expect(v.stock).to.eql(10); pm.expect(Number(v.precio)).to.eql(1000); });"
                 ]
               }
             }
@@ -12551,6 +13516,39 @@
                   "pm.collectionVariables.set('h83_set_producto_id', pr.id);",
                   "pm.collectionVariables.set('h83_set_id', pr.variantes[0].id);",
                   "pm.collectionVariables.set('h83_set_slug', pr.slug);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el producto creado · POST /admin/productos (el set, H8-3)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_set_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_set_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const pr = pm.response.json();",
+                  "const v = pr.variantes.find((x) => x.id === Number(pm.collectionVariables.get('h83_set_id')));",
+                  "pm.test('Quedó guardado como se pidió', () => { pm.expect(pr.activo).to.eql(true); pm.expect(v.stock).to.eql(0); pm.expect(Number(v.precio)).to.eql(9000); });"
                 ]
               }
             }
@@ -12604,6 +13602,41 @@
           ]
         },
         {
+          "name": "GET el combo · PUT combo (elegí 2 entre el jabón y el oculto)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_set_producto_id}}/variantes/{{h83_set_id}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_set_producto_id}}",
+                "variantes",
+                "{{h83_set_id}}",
+                "combo"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Quedó como se configuró', () => { pm.expect(r.esSet).to.eql(true); pm.expect(r.partes.map((x) => x.nombre)).to.eql([\"Jabones\"]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "PATCH desactivar el oculto (después de configurar)",
           "request": {
             "method": "PATCH",
@@ -12643,6 +13676,37 @@
                 "exec": [
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));",
                   "pm.test('Queda desactivado de verdad', () => pm.expect(pm.response.json().activo).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el producto (activo false) · PATCH desactivar el oculto (después de configurar)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_b_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_b_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó activo en false', () => pm.expect(pm.response.json().activo).to.eql(false));"
                 ]
               }
             }
@@ -12978,6 +14042,41 @@
           ]
         },
         {
+          "name": "GET el combo · PUT combo: cambiar el set después de vender (Y9)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_set_producto_id}}/variantes/{{h83_set_id}}/combo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_set_producto_id}}",
+                "variantes",
+                "{{h83_set_id}}",
+                "combo"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Quedó como se configuró', () => { pm.expect(r.esSet).to.eql(true); pm.expect(r.partes.map((x) => x.nombre)).to.eql([\"Otra cosa\"]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "GET /admin/pedidos/:id (sigue mostrando lo vendido)",
           "request": {
             "method": "GET",
@@ -13058,6 +14157,37 @@
           ]
         },
         {
+          "name": "GET el pedido (cancelado) · POST /admin/pedidos/:id/cancelacion (H8-3)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/pedidos/{{h83_pedido_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "pedidos",
+                "{{h83_pedido_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó cancelado', () => pm.expect(pm.response.json().estadoPedido).to.eql('cancelado'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "PATCH desactivar el set (H8-3)",
           "request": {
             "method": "PATCH",
@@ -13103,6 +14233,37 @@
           ]
         },
         {
+          "name": "GET el producto (activo false) · PATCH desactivar el set (H8-3)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_set_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_set_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó activo en false', () => pm.expect(pm.response.json().activo).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "PATCH desactivar el jabón (H8-3)",
           "request": {
             "method": "PATCH",
@@ -13142,6 +14303,37 @@
                 "exec": [
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));",
                   "pm.test('Queda desactivado de verdad', () => pm.expect(pm.response.json().activo).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET el producto (activo false) · PATCH desactivar el jabón (H8-3)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Vuelve a leer: se comprueba el efecto, no solo la respuesta.",
+            "url": {
+              "raw": "{{base_url}}/admin/productos/{{h83_a_producto_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "productos",
+                "{{h83_a_producto_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Quedó activo en false', () => pm.expect(pm.response.json().activo).to.eql(false));"
                 ]
               }
             }
@@ -14069,6 +15261,10 @@
     }
   ],
   "variable": [
+    {
+      "key": "arr_codigo_sin_numero",
+      "value": ""
+    },
     {
       "key": "imp_producto_id",
       "value": ""
