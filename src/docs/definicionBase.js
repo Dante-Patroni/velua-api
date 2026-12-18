@@ -689,7 +689,7 @@ module.exports = {
         type: "object",
         description:
           "Variante vista desde el panel. A diferencia de la tienda, expone el stock real.",
-        required: ["id", "nombre", "precio", "stock", "activa"],
+        required: ["id", "nombre", "precio", "stock", "activa", "esSet"],
         properties: {
           id: { type: "integer", example: 10 },
           nombre: { type: "string", example: "100 g" },
@@ -699,6 +699,11 @@ module.exports = {
           stock: { type: "integer", example: 12 },
           pesoGramos: { type: "integer", nullable: true, example: 100 },
           activa: { type: "boolean" },
+          esSet: {
+            type: "boolean",
+            description:
+              "Si es un set (tiene partes a elegir). Un set no puede ser opción de otro: el panel no lo ofrece.",
+          },
         },
       },
       ImagenAdmin: {

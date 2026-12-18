@@ -34,6 +34,22 @@ const invalido = (mensaje) =>
   Object.assign(new Error("DATOS_INVALIDOS"), { details: { partes: mensaje } });
 
 /**
+ * @description DATOS_INVALIDOS por una opción en particular: además del mensaje,
+ * dice cuál es y por qué, para que el panel la marque en la lista (revisión del
+ * mentor, diseño del panel de sets). Los valores de `details` son texto, como en el
+ * resto de la API.
+ * @param {string} mensaje - Mensaje para la dueña.
+ * @param {*} varianteId - Id de la opción que falló.
+ * @param {string} codigo - Motivo: OPCION_ES_EL_SET, OPCION_INEXISTENTE,
+ *   OPCION_ES_SET u OPCION_NO_SE_VENDE.
+ * @returns {Error} El error.
+ */
+const invalidoOpcion = (mensaje, varianteId, codigo) =>
+  Object.assign(new Error("DATOS_INVALIDOS"), {
+    details: { partes: mensaje, opcion: String(varianteId), motivoOpcion: codigo },
+  });
+
+/**
  * @description Indica si una variante se vende hoy: activa, con el producto
  * publicado y la categoría visible. Estricto: solo `true` cuenta.
  * @param {{activa: *, productoActivo: *, categoriaVisible: *}} variante - Datos leídos.
@@ -98,17 +114,33 @@ const validarConfiguracion = ({ comboVarianteId, partes, componentes, esOpcionDe
 
     for (const id of opciones) {
       if (id === comboVarianteId) {
-        throw invalido(`«${nombre}»: el set no puede ser una opción de sí mismo`);
+        throw invalidoOpcion(
+          `«${nombre}»: el set no puede ser una opción de sí mismo`,
+          id,
+          "OPCION_ES_EL_SET"
+        );
       }
       const componente = componentes.get(id);
       if (!componente) {
-        throw invalido(`«${nombre}»: hay un producto que no existe`);
+        throw invalidoOpcion(
+          `«${nombre}»: hay un producto que no existe`,
+          id,
+          "OPCION_INEXISTENTE"
+        );
       }
       if (componente.esSet !== false) {
-        throw invalido(`«${nombre}»: un set no puede ir adentro de otro set`);
+        throw invalidoOpcion(
+          `«${nombre}»: un set no puede ir adentro de otro set`,
+          id,
+          "OPCION_ES_SET"
+        );
       }
       if (!seVende(componente)) {
-        throw invalido(`«${nombre}»: hay un producto que no está a la venta`);
+        throw invalidoOpcion(
+          `«${nombre}»: hay un producto que no está a la venta`,
+          id,
+          "OPCION_NO_SE_VENDE"
+        );
       }
     }
 

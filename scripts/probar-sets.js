@@ -17,7 +17,14 @@
  *    elecciones (la venta con elecciones la prueba probar-venta-sets.js).
  * 6. Un producto que está en la lista de un set no se borra (PRODUCTO_EN_SET), y la
  *    base lo impide igual (RESTRICT).
- * 7. Guardar sin partes: la variante deja de ser set y se registra la salida.
+ * 7. Guardar sin partes: la variante deja de ser set y se registra la salida. **W9:**
+ *    como era la única presentación activa, queda inactiva y el producto se
+ *    despublica, con las dos filas en el registro; la cotización ya no la vende.
+ * 8. **W9 con otra presentación activa:** dejar de ser set desactiva solo esa
+ *    variante; el producto sigue publicado con la otra.
+ * 9. Partes vacías sobre una presentación que nunca fue set no desactiva nada.
+ * 10. **Carrera W9:** otra transacción convierte la variante en set mientras esta la
+ *    deja de ser: igual queda inactiva, y el registro muestra las partes borradas.
  *
  * Crea sus propias filas y las borra al terminar.
  *
@@ -126,6 +133,19 @@ const USUARIO = 1;
     const servicio = new ComboAdminService(new SequelizeComboRepository(db));
     const guardar = (variante, partes) =>
       servicio.reemplazar(variante.productoId, variante.id, partes, { usuarioId: USUARIO });
+    /**
+     * @description Deshace un set y lo deja otra vez a la venta, para seguir usándolo
+     * en la prueba. Desde W9, dejar de ser set desactiva la variante (y despublica el
+     * producto si era la única): sin esto, los pasos siguientes fallarían por «no se
+     * vende» y no por lo que prueban.
+     * @param {Object} variante - Variante del set.
+     * @returns {Promise<void>}
+     */
+    const deshacer = async (variante) => {
+      await guardar(variante, []);
+      await db.Variante.update({ activa: true }, { where: { id: variante.id } });
+      await db.Producto.update({ activo: true }, { where: { id: variante.productoId } });
+    };
     const registro = (variante) =>
       db.CambioCatalogo.findAll({
         where: { varianteId: variante.id, campo: ["combo_opcion", "combo_unidades"] },
@@ -150,8 +170,14 @@ const USUARIO = 1;
       `1: lo guardado no es lo pedido: ${JSON.stringify(guardado.partes)}`
     );
     const leido = await servicio.obtener(set.productoId, set.id);
+    // El guardado suma qué más cambió (W9); lo demás tiene que ser igual a lo leído.
+    const { varianteDesactivada, productoDespublicado, ...configuracion } = guardado;
     exigir(
-      JSON.stringify(leido) === JSON.stringify(guardado),
+      varianteDesactivada === false && productoDespublicado === false,
+      `1: guardar un set no puede desactivar nada: ${JSON.stringify({ varianteDesactivada, productoDespublicado })}`
+    );
+    exigir(
+      JSON.stringify(leido) === JSON.stringify(configuracion),
       "2: lo leído no coincide con lo guardado"
     );
     const filas = await registro(set);
@@ -191,7 +217,7 @@ const USUARIO = 1;
     // 4. C12 con carrera. otroSet ofrece c, y en simultáneo c pasa a ser set.
     let ganoOfrecer = 0;
     let ganoConvertir = 0;
-    await guardar(set, []);
+    await deshacer(set);
     for (let ronda = 0; ronda < RONDAS_CARRERA; ronda += 1) {
       const [ofrecer, convertir] = await Promise.all([
         errorDe(() => guardar(otroSet, [{ nombre: "Uno", cantidad: 1, opciones: [c.id] }])),
@@ -209,8 +235,8 @@ const USUARIO = 1;
       );
       if (ofrecer === null) ganoOfrecer += 1;
       else ganoConvertir += 1;
-      await guardar(otroSet, []);
-      await guardar(c, []);
+      await deshacer(otroSet);
+      await deshacer(c);
     }
     console.log(
       `✓ 4: en ${RONDAS_CARRERA} carreras ganó siempre uno solo (ofrecer ${ganoOfrecer}, convertir ${ganoConvertir}); nunca un set dentro de otro`
@@ -269,12 +295,145 @@ const USUARIO = 1;
     const ultimas = (await registro(set)).slice(-3);
     exigir(sinPartes.esSet === false, "7: sin partes, sigue siendo set");
     exigir(
+      sinPartes.varianteDesactivada === true && sinPartes.productoDespublicado === true,
+      `7: la respuesta no dice qué pasó: ${JSON.stringify(sinPartes)}`
+    );
+    const [varianteDespues, productoDespues] = await Promise.all([
+      db.Variante.findByPk(set.id, { raw: true }),
+      db.Producto.findByPk(set.productoId, { raw: true }),
+    ]);
+    exigir(
+      !varianteDespues.activa && !productoDespues.activo,
+      `7: no se desactivó (variante ${varianteDespues.activa}, producto ${productoDespues.activo})`
+    );
+    const cascada = await db.CambioCatalogo.findAll({
+      where: { productoId: set.productoId, campo: ["activa", "producto_activo"] },
+      raw: true,
+    });
+    exigir(
+      cascada.some(
+        (f) => f.campo === "activa" && f.varianteId === set.id && f.valorNuevo === "false"
+      ) && cascada.some((f) => f.campo === "producto_activo" && f.valorNuevo === "false"),
+      `7: la cascada no quedó en el registro: ${JSON.stringify(cascada)}`
+    );
+    const despues = await new Cotizador(new SequelizeCotizacionRepository(db)).cotizar({
+      items: [
+        { varianteId: set.id, cantidad: 1 },
+        { varianteId: a.id, cantidad: 1 },
+      ],
+    });
+    exigir(
+      despues.items.every((i) => i.varianteId !== set.id),
+      "7: la cotización todavía vende la variante que dejó de ser set"
+    );
+    exigir(
       ultimas.some(
         (f) => f.campo === "combo_unidades" && f.valorAnterior === "2" && f.valorNuevo === "0"
       ),
       `7: el registro no muestra la salida: ${JSON.stringify(ultimas)}`
     );
-    console.log("✓ 7: sin partes deja de ser set, y queda en el registro");
+    console.log(
+      "✓ 7: sin partes deja de ser set; era la única: queda inactiva, el producto se despublica (registrado) y no se vende"
+    );
+
+    // 8. Con otra presentación activa, solo se desactiva la variante.
+    const conOtra = await crear("ConOtra");
+    const hermana = await db.Variante.create({
+      productoId: conOtra.productoId,
+      nombre: "200 g",
+      precio: "1800.00",
+      stock: 5,
+      activa: true,
+    });
+    await guardar(conOtra, [{ nombre: "Uno", cantidad: 1, opciones: [a.id] }]);
+    const quitada = await guardar(conOtra, []);
+    const [v8, h8, p8] = await Promise.all([
+      db.Variante.findByPk(conOtra.id, { raw: true }),
+      db.Variante.findByPk(hermana.id, { raw: true }),
+      db.Producto.findByPk(conOtra.productoId, { raw: true }),
+    ]);
+    exigir(
+      quitada.varianteDesactivada === true &&
+        quitada.productoDespublicado === false &&
+        !v8.activa &&
+        h8.activa &&
+        p8.activo,
+      `8: ${JSON.stringify({ quitada: [quitada.varianteDesactivada, quitada.productoDespublicado], v: v8.activa, h: h8.activa, p: p8.activo })}`
+    );
+    console.log(
+      "✓ 8: con otra presentación activa, solo se desactiva la variante; el producto sigue publicado"
+    );
+
+    // 9. Partes vacías sobre algo que nunca fue set: no cambia nada.
+    const comun = await guardar(b, []);
+    const [b9, pb9] = await Promise.all([
+      db.Variante.findByPk(b.id, { raw: true }),
+      db.Producto.findByPk(b.productoId, { raw: true }),
+    ]);
+    exigir(
+      comun.varianteDesactivada === false &&
+        comun.productoDespublicado === false &&
+        b9.activa &&
+        pb9.activo,
+      `9: desactivó algo que nunca fue set: ${JSON.stringify({ v: b9.activa, p: pb9.activo })}`
+    );
+    console.log("✓ 9: partes vacías sobre algo que nunca fue set no desactiva nada");
+
+    // 10. Carrera: otra pestaña convierte X en set mientras esta lo deja de ser.
+    // T2 (la otra) tiene X bloqueada; T1 (dejar de ser set) lee las hermanas, con eso
+    // fija la foto de REPEATABLE READ, y espera. T2 guarda las partes y confirma. T1
+    // tiene que ver esas partes (lectura bloqueante), borrarlas, registrarlas y
+    // desactivar X: si las leyera de la foto, diría «nunca fue set» y X seguiría a la
+    // venta con su stock dormido (W9).
+    const x = await crear("Carrera");
+    const t2 = await db.sequelize.transaction();
+    await db.sequelize.query("SELECT id FROM variantes WHERE id = :id FOR UPDATE", {
+      transaction: t2,
+      replacements: { id: x.id },
+    });
+    const t1 = guardar(x, []).then(
+      (r) => ({ r }),
+      (e) => ({ e })
+    );
+    // T1 ya leyó las hermanas (fijó la foto) y espera el bloqueo de X.
+    await new Promise((r) => setTimeout(r, 700));
+    const [parteX] = await db.sequelize.query(
+      "INSERT INTO combo_partes (combo_variante_id, nombre, cantidad, orden) VALUES (:id, 'Uno', 1, 0)",
+      { type: db.sequelize.QueryTypes.INSERT, replacements: { id: x.id }, transaction: t2 }
+    );
+    await db.sequelize.query(
+      "INSERT INTO combo_opciones (parte_id, componente_variante_id) VALUES (:parte, :opcion)",
+      { replacements: { parte: parteX, opcion: a.id }, transaction: t2 }
+    );
+    await t2.commit();
+    const { r: r10, e: e10 } = await t1;
+    exigir(!e10, `10: falló: ${e10?.message}`);
+    const [x10, px10, partesX] = await Promise.all([
+      db.Variante.findByPk(x.id, { raw: true }),
+      db.Producto.findByPk(x.productoId, { raw: true }),
+      db.sequelize.query("SELECT id FROM combo_partes WHERE combo_variante_id = :id", {
+        type: db.sequelize.QueryTypes.SELECT,
+        replacements: { id: x.id },
+      }),
+    ]);
+    const registroX = await registro(x);
+    exigir(
+      r10.varianteDesactivada === true &&
+        r10.productoDespublicado === true &&
+        !x10.activa &&
+        !px10.activo &&
+        partesX.length === 0,
+      `10: X sigue a la venta: ${JSON.stringify({ r: [r10.varianteDesactivada, r10.productoDespublicado], v: x10.activa, p: px10.activo, partes: partesX.length })}`
+    );
+    exigir(
+      registroX.some(
+        (f) => f.campo === "combo_unidades" && f.valorAnterior === "1" && f.valorNuevo === "0"
+      ),
+      `10: el registro no muestra las partes de la otra pestaña: ${JSON.stringify(registroX)}`
+    );
+    console.log(
+      "✓ 10: si otra pestaña lo convierte en set mientras tanto, igual lo deja inactivo y registra esas partes"
+    );
   } catch (error) {
     fallo = error;
   } finally {
@@ -292,6 +451,8 @@ const USUARIO = 1;
         );
         await db.CambioCatalogo.destroy({ where: { varianteId: variantes } });
       }
+      // Las filas de producto (producto_activo) no tienen variante.
+      await db.CambioCatalogo.destroy({ where: { productoId: ids } });
       await db.Variante.destroy({ where: { productoId: ids } });
       await db.Producto.destroy({ where: { id: ids } });
     }

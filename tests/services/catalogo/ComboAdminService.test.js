@@ -18,7 +18,10 @@ const v = (id, cambios = {}) => [
   },
 ];
 
-const repositorio = (leido, guardado = true) => ({
+const repositorio = (
+  leido,
+  guardado = { varianteDesactivada: false, productoDespublicado: false }
+) => ({
   obtener: jest.fn(async () => leido),
   reemplazar: jest.fn(async () => guardado),
 });
@@ -132,5 +135,17 @@ describe("ComboAdminService.reemplazar", () => {
     await expect(
       new ComboAdminService(repositorio(leido, false)).reemplazar(1, 40, [], { usuarioId: 7 })
     ).rejects.toThrow("NO_ENCONTRADO");
+  });
+
+  it("W9: la respuesta dice si la variante quedó inactiva y si el producto se despublicó", async () => {
+    const repo = repositorio(leido, { varianteDesactivada: true, productoDespublicado: true });
+
+    const r = await new ComboAdminService(repo).reemplazar(1, 40, [], { usuarioId: 7 });
+
+    expect(r).toMatchObject({
+      esSet: false,
+      varianteDesactivada: true,
+      productoDespublicado: true,
+    });
   });
 });

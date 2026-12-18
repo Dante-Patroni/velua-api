@@ -92,12 +92,15 @@ class ComboAdminService {
 
   /**
    * @description Reemplaza la configuración del set. Una lista vacía de partes la
-   * saca: la variante deja de ser set.
+   * saca: la variante deja de ser set, **queda inactiva** y, si era la última
+   * presentación activa, el producto se despublica (W9: su stock no se usó mientras
+   * fue set). La respuesta dice qué pasó, para que el panel lo muestre.
    * @param {number} productoId - Producto de la ruta.
    * @param {number} varianteId - Variante de la ruta.
    * @param {Array<{nombre: string, cantidad: number, opciones: number[]}>} partes - Partes nuevas.
    * @param {{usuarioId: number}} sesion - Usuario de la sesión, para el registro.
-   * @returns {Promise<Object>} La configuración guardada, como `obtener`.
+   * @returns {Promise<Object>} La configuración guardada, como `obtener`, más
+   *   `varianteDesactivada` y `productoDespublicado`.
    * @throws {Error} NO_ENCONTRADO, DATOS_INVALIDOS.
    */
   async reemplazar(productoId, varianteId, partes, { usuarioId } = {}) {
@@ -111,7 +114,11 @@ class ComboAdminService {
       filasRegistro: filasDeSet,
     });
     if (!guardado) throw new Error("NO_ENCONTRADO");
-    return this.obtener(productoId, varianteId);
+    return {
+      ...(await this.obtener(productoId, varianteId)),
+      varianteDesactivada: guardado.varianteDesactivada,
+      productoDespublicado: guardado.productoDespublicado,
+    };
   }
 }
 

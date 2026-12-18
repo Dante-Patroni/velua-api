@@ -1,6 +1,6 @@
 const { Op, literal } = require("sequelize");
 const ProductoRepository = require("../ProductoRepository");
-const { contiene } = require("./condiciones");
+const { booleanoDeMysql, contiene, sqlEsSet } = require("./condiciones");
 const { entradaPropia } = require("../../utils/entradaPropia");
 const { filasDeVariante, filasDeProducto } = require("../../services/catalogo/registroCambios");
 
@@ -97,7 +97,8 @@ class SequelizeProductoRepository extends ProductoRepository {
 
   /**
    * @description Busca un producto por id con su categoría, todas sus variantes
-   * y todas sus imágenes, ordenadas.
+   * y todas sus imágenes, ordenadas. Cada variante trae `esSet` (regla única,
+   * convertido con booleanoDeMysql: undefined si el valor fuera raro).
    * @param {number} id - Id del producto.
    * @returns {Promise<Object|null>} Producto crudo, o null.
    */
@@ -113,6 +114,9 @@ class SequelizeProductoRepository extends ProductoRepository {
           model: this.models.Variante,
           as: "variantes",
           required: false,
+          // Si cada presentación es un set, con la regla única (para el panel: no
+          // ofrecer un set como opción de otro). La convierte el servicio.
+          attributes: { include: [[literal(sqlEsSet("variantes")), "esSet"]] },
         },
         {
           model: this.models.ImagenProducto,
@@ -126,7 +130,10 @@ class SequelizeProductoRepository extends ProductoRepository {
       ],
     });
 
-    return producto ? producto.toJSON() : null;
+    if (!producto) return null;
+    const json = producto.toJSON();
+    json.variantes = (json.variantes ?? []).map((v) => ({ ...v, esSet: booleanoDeMysql(v.esSet) }));
+    return json;
   }
 
   /**

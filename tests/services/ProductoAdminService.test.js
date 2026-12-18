@@ -16,6 +16,8 @@ const varianteCruda = (cambios = {}) => ({
   stock: 12,
   pesoGramos: 100,
   activa: 1,
+  // Ya convertido por el repositorio (booleanoDeMysql).
+  esSet: false,
   ...cambios,
 });
 
@@ -131,6 +133,29 @@ describe("ProductoAdminService", () => {
       expect(p.variantes).toHaveLength(2);
       expect(p.variantes[1].activa).toBe(false);
     });
+
+    it("dice qué presentación es un set (para no ofrecerla como opción de otro)", async () => {
+      repositorio.buscarPorId.mockResolvedValue(
+        productoCrudo({
+          variantes: [varianteCruda({ id: 10, esSet: true }), varianteCruda({ id: 11 })],
+        })
+      );
+
+      const p = await servicio.obtener(1);
+
+      expect(p.variantes.map((v) => v.esSet)).toEqual([true, false]);
+    });
+
+    it.each([[undefined], [1], [null], ["true"]])(
+      "esSet que no llegó como booleano (%p): DATOS_DE_VENTA_INCOMPLETOS, no pasa como «no es set»",
+      async (esSet) => {
+        repositorio.buscarPorId.mockResolvedValue(
+          productoCrudo({ variantes: [varianteCruda({ id: 10, esSet })] })
+        );
+
+        await expect(servicio.obtener(1)).rejects.toThrow("DATOS_DE_VENTA_INCOMPLETOS");
+      }
+    );
 
     it("no filtra campos internos", async () => {
       const p = await servicio.obtener(1);
