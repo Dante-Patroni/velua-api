@@ -98,6 +98,11 @@ const CAMPOS_PEDIDO_PANEL = {
     description:
       "Desde cuándo un pago de Mercado Pago dejó el cobro en duda (devuelto, devuelto en parte, contracargo, disputa o un estado desconocido). Mientras no sea null, el pedido no se prepara ni se despacha: la dueña revisa y lo resuelve con POST /admin/pedidos/{id}/revision-pago/resolucion. Resolver no cambia el estado del pago.",
   },
+  inconsistente: {
+    type: "boolean",
+    description:
+      "true si algún ítem está mal guardado (un set sin nada elegido o un ítem común con elegidos). No se puede preparar, despachar, entregar ni cancelar: responde 409 PEDIDO_INCONSISTENTE. Lo calcula la API con los ítems del pedido; si el dato no se puede leer, vale true.",
+  },
 };
 
 module.exports = {
@@ -1370,7 +1375,7 @@ module.exports = {
                 inconsistente: {
                   type: "boolean",
                   description:
-                    "true si es un set sin nada elegido o un ítem común con elegidos: el pedido está mal guardado. Revisalo antes de armar; cancelarlo responde PEDIDO_INCONSISTENTE.",
+                    "true si es un set sin nada elegido o un ítem común con elegidos: el pedido está mal guardado. Revisalo antes de armar; prepararlo, despacharlo, entregarlo o cancelarlo responde 409 PEDIDO_INCONSISTENTE.",
                 },
                 componentes: {
                   type: "array",

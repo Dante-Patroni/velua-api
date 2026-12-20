@@ -1,8 +1,13 @@
-const { Op } = require("sequelize");
+const { Op, literal } = require("sequelize");
 
 const { PedidoRepository, PedidoTransaccion } = require("../PedidoRepository");
 const { ESTADOS_PAGO_VENCIBLES } = require("../../services/transicionesPedido");
-const { sqlCategoriaVisibleDeProducto, sqlEsSet, booleanoDeMysql } = require("./condiciones");
+const {
+  sqlCategoriaVisibleDeProducto,
+  sqlEsSet,
+  sqlPedidoInconsistente,
+  booleanoDeMysql,
+} = require("./condiciones");
 const { leerPartesDeSets } = require("./partesDeSets");
 
 /**
@@ -645,6 +650,9 @@ class SequelizePedidoRepository extends PedidoRepository {
         "expiraEn",
         "comprobanteInformadoEn",
         "revisionPagoDesde",
+        // D2: si tiene algún ítem mal guardado, con la misma regla que las
+        // transiciones (esItemInconsistente, comparadas por un script contra MySQL).
+        [literal(sqlPedidoInconsistente("Pedido")), "inconsistente"],
       ],
       where,
       order: [

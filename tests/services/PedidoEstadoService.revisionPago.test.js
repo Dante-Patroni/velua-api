@@ -51,6 +51,10 @@ function crearRepositorio({ pedidos = [pedido()], fallaEvento = false } = {}) {
       const p = buscar(id);
       return p ? { ...p } : null;
     }),
+    // Un ítem común bien guardado: estos tests no son sobre la consistencia (D1).
+    listarItems: jest.fn(async () => [
+      { id: 1, varianteId: 3, cantidad: 1, esCombo: false, componentes: [] },
+    ]),
     guardarRevisionPago: jest.fn(async (id, { desde, clave }) => {
       Object.assign(buscar(id), { revisionPagoDesde: desde, revisionPagoClave: clave });
     }),

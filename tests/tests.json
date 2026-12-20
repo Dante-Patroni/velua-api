@@ -5482,7 +5482,8 @@
                   "const r = pm.response.json();",
                   "pm.test('Trae la primera página de 20', () => pm.expect(r.meta).to.include({ pagina: 1, limite: 20 }));",
                   "pm.test('Cada fila dice por dónde entró (tienda o panel)', () => r.datos.forEach((d) => pm.expect(['tienda', 'panel']).to.include(d.canal)));",
-                  "pm.test('La lista muestra lo mínimo: sin mail, teléfono ni dirección', () => r.datos.forEach((d) => pm.expect(Object.keys(d).sort()).to.eql([\"avisoVencido\", \"canal\", \"clienteNombre\", \"creadoEn\", \"estadoPago\", \"estadoPedido\", \"expiraEn\", \"id\", \"medioPago\", \"metodoEntrega\", \"numero\", \"revisionPagoDesde\", \"total\"])));",
+                  "pm.test('La lista muestra lo mínimo: sin mail, teléfono ni dirección', () => r.datos.forEach((d) => pm.expect(Object.keys(d).sort()).to.eql([\"avisoVencido\", \"canal\", \"clienteNombre\", \"creadoEn\", \"estadoPago\", \"estadoPedido\", \"expiraEn\", \"id\", \"inconsistente\", \"medioPago\", \"metodoEntrega\", \"numero\", \"revisionPagoDesde\", \"total\"])));",
+                  "pm.test('Cada fila dice si el pedido está mal guardado (D2), como booleano', () => r.datos.forEach((d) => pm.expect(d.inconsistente).to.be.a('boolean')));",
                   "const p = r.datos.find((d) => d.numero === pm.collectionVariables.get('ped_numero'));",
                   "pm.test('Incluye el pedido creado en el grupo Pedidos', () => pm.expect(p).to.be.an('object'));",
                   "if (p) pm.collectionVariables.set('ped_id', p.id);"

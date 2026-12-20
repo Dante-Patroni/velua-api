@@ -2046,7 +2046,8 @@
           "metodoEntrega",
           "expiraEn",
           "avisoVencido",
-          "revisionPagoDesde"
+          "revisionPagoDesde",
+          "inconsistente"
         ],
         "properties": {
           "id": {
@@ -2118,6 +2119,10 @@
             "format": "date-time",
             "nullable": true,
             "description": "Desde cuándo un pago de Mercado Pago dejó el cobro en duda (devuelto, devuelto en parte, contracargo, disputa o un estado desconocido). Mientras no sea null, el pedido no se prepara ni se despacha: la dueña revisa y lo resuelve con POST /admin/pedidos/{id}/revision-pago/resolucion. Resolver no cambia el estado del pago."
+          },
+          "inconsistente": {
+            "type": "boolean",
+            "description": "true si algún ítem está mal guardado (un set sin nada elegido o un ítem común con elegidos). No se puede preparar, despachar, entregar ni cancelar: responde 409 PEDIDO_INCONSISTENTE. Lo calcula la API con los ítems del pedido; si el dato no se puede leer, vale true."
           }
         }
       },
@@ -2138,6 +2143,7 @@
           "expiraEn",
           "avisoVencido",
           "revisionPagoDesde",
+          "inconsistente",
           "cliente",
           "entrega",
           "totales",
@@ -2217,6 +2223,10 @@
             "format": "date-time",
             "nullable": true,
             "description": "Desde cuándo un pago de Mercado Pago dejó el cobro en duda (devuelto, devuelto en parte, contracargo, disputa o un estado desconocido). Mientras no sea null, el pedido no se prepara ni se despacha: la dueña revisa y lo resuelve con POST /admin/pedidos/{id}/revision-pago/resolucion. Resolver no cambia el estado del pago."
+          },
+          "inconsistente": {
+            "type": "boolean",
+            "description": "true si algún ítem está mal guardado (un set sin nada elegido o un ítem común con elegidos). No se puede preparar, despachar, entregar ni cancelar: responde 409 PEDIDO_INCONSISTENTE. Lo calcula la API con los ítems del pedido; si el dato no se puede leer, vale true."
           },
           "cliente": {
             "type": "object",
@@ -2425,7 +2435,7 @@
                 },
                 "inconsistente": {
                   "type": "boolean",
-                  "description": "true si es un set sin nada elegido o un ítem común con elegidos: el pedido está mal guardado. Revisalo antes de armar; cancelarlo responde PEDIDO_INCONSISTENTE."
+                  "description": "true si es un set sin nada elegido o un ítem común con elegidos: el pedido está mal guardado. Revisalo antes de armar; prepararlo, despacharlo, entregarlo o cancelarlo responde 409 PEDIDO_INCONSISTENTE."
                 },
                 "componentes": {
                   "type": "array",
@@ -5174,7 +5184,7 @@
             "$ref": "#/components/responses/NoEncontrado"
           },
           "409": {
-            "description": "REVISION_DE_PAGO_PENDIENTE: un pago de Mercado Pago dejó el cobro en duda (revisionPagoDesde). No se prepara ni se despacha hasta que un admin resuelva la revisión.\n",
+            "description": "REVISION_DE_PAGO_PENDIENTE: un pago de Mercado Pago dejó el cobro en duda (revisionPagoDesde). No se prepara ni se despacha hasta que un admin resuelva la revisión. PEDIDO_INCONSISTENTE: algún ítem está mal guardado (un set sin nada elegido o un ítem común con elegidos); no se prepara, no se despacha y no se entrega, sea cual sea el destino.\n",
             "content": {
               "application/json": {
                 "schema": {
@@ -5253,13 +5263,18 @@
             "$ref": "#/components/responses/NoEncontrado"
           },
           "409": {
-            "description": "PEDIDO_PAGADO (primero hay que devolver el pago), COMPROBANTE_INFORMADO (falta confirmaSinPago) o PAGO_EN_CURSO (el pedido tiene link de Mercado Pago: lo cancela el job).\n",
+            "description": "PEDIDO_INCONSISTENTE (algún ítem está mal guardado: no se sabe qué stock devolver; se revisa a mano), PEDIDO_PAGADO (primero hay que devolver el pago), COMPROBANTE_INFORMADO (falta confirmaSinPago) o PAGO_EN_CURSO (el pedido tiene link de Mercado Pago: lo cancela el job).\n",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 },
                 "examples": {
+                  "inconsistente": {
+                    "value": {
+                      "error": "PEDIDO_INCONSISTENTE"
+                    }
+                  },
                   "pagado": {
                     "value": {
                       "error": "PEDIDO_PAGADO"

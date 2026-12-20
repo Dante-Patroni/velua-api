@@ -339,7 +339,9 @@ router.get(
  *         description: >
  *           REVISION_DE_PAGO_PENDIENTE: un pago de Mercado Pago dejó el cobro en duda
  *           (revisionPagoDesde). No se prepara ni se despacha hasta que un admin
- *           resuelva la revisión.
+ *           resuelva la revisión. PEDIDO_INCONSISTENTE: algún ítem está mal guardado
+ *           (un set sin nada elegido o un ítem común con elegidos); no se prepara,
+ *           no se despacha y no se entrega, sea cual sea el destino.
  *         content:
  *           application/json:
  *             schema:
@@ -404,14 +406,18 @@ router.patch(
  *         $ref: '#/components/responses/NoEncontrado'
  *       409:
  *         description: >
- *           PEDIDO_PAGADO (primero hay que devolver el pago), COMPROBANTE_INFORMADO
- *           (falta confirmaSinPago) o PAGO_EN_CURSO (el pedido tiene link de
- *           Mercado Pago: lo cancela el job).
+ *           PEDIDO_INCONSISTENTE (algún ítem está mal guardado: no se sabe qué
+ *           stock devolver; se revisa a mano), PEDIDO_PAGADO (primero hay que devolver
+ *           el pago), COMPROBANTE_INFORMADO (falta confirmaSinPago) o PAGO_EN_CURSO
+ *           (el pedido tiene link de Mercado Pago: lo cancela el job).
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/Error'
  *             examples:
+ *               inconsistente:
+ *                 value:
+ *                   error: PEDIDO_INCONSISTENTE
  *               pagado:
  *                 value:
  *                   error: PEDIDO_PAGADO

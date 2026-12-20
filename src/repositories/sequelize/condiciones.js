@@ -26,6 +26,11 @@ const ALIAS_PRODUCTO = Object.freeze(["producto", "pr"]);
 const ALIAS_VARIANTE = Object.freeze(["Variante", "v", "variantes"]);
 
 /**
+ * @description Alias de la tabla de pedidos con los que se usa `sqlPedidoInconsistente`.
+ */
+const ALIAS_PEDIDO = Object.freeze(["Pedido"]);
+
+/**
  * @description Corta si el alias no está en la lista. Compara con `includes`, que
  * no convierte tipos: un objeto con `toString` o un array con el alias no pasan.
  * @param {*} alias - Alias recibido.
@@ -151,6 +156,27 @@ const sqlEsSet = (aliasVariante, { bloquear = false } = {}) => {
 };
 
 /**
+ * @description Expresión SQL que vale 1 si el pedido tiene **algún** ítem mal
+ * guardado y 0 si no. Es el par en SQL de `esItemInconsistente`
+ * (services/sets/itemsDelPedido.js): un set sin nada elegido, un ítem común con
+ * elegidos, o `es_combo` que no es 0 ni 1. `scripts/probar-pedido-inconsistente.js`
+ * comprueba contra MySQL que las dos digan lo mismo en cada caso (P7).
+ * @param {string} aliasPedido - Alias de la tabla de pedidos en la consulta.
+ * @returns {string} Expresión SQL.
+ * @throws {Error} ALIAS_NO_PERMITIDO si el alias no está en la lista.
+ */
+const sqlPedidoInconsistente = (aliasPedido) => {
+  exigirAlias(aliasPedido, ALIAS_PEDIDO);
+  return (
+    "EXISTS (SELECT 1 FROM pedido_items `pin` " +
+    `WHERE \`pin\`.\`pedido_id\` = \`${aliasPedido}\`.\`id\` AND (` +
+    "`pin`.`es_combo` IS NULL OR `pin`.`es_combo` NOT IN (0, 1) OR " +
+    "(`pin`.`es_combo` = 1) <> EXISTS (SELECT 1 FROM pedido_item_componentes `pic` " +
+    "WHERE `pic`.`pedido_item_id` = `pin`.`id`)))"
+  );
+};
+
+/**
  * @description Convierte un booleano leído de MySQL **solo si es un valor conocido**:
  * `1` → true y `0` → false. Cualquier otra cosa (`"1"`, `null`, `true`, `undefined`)
  * da `undefined`, y quien lo usa tiene que cortar. Para los datos donde `false`
@@ -195,7 +221,9 @@ module.exports = {
   ALIAS_CATEGORIA,
   ALIAS_PRODUCTO,
   ALIAS_VARIANTE,
+  ALIAS_PEDIDO,
   sqlEsSet,
+  sqlPedidoInconsistente,
   booleanoDeMysql,
   padreActivo,
   categoriaVisible,
