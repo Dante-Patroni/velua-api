@@ -7,6 +7,8 @@ const {
   categoriaVisible,
   sqlCategoriaVisibleDeProducto,
   sqlEsSet,
+  sqlPedidoInconsistente,
+  ALIAS_PEDIDO,
   ALIAS_VARIANTE,
   booleanoDeMysql,
   escaparLike,
@@ -207,5 +209,26 @@ describe("booleanoDeMysql: falla cerrado ante lo inesperado (revisión del #136)
     [2, undefined],
   ])("%j → %j", (valor, esperado) => {
     expect(booleanoDeMysql(valor)).toBe(esperado);
+  });
+});
+
+describe("sqlPedidoInconsistente: alias en lista cerrada (D2)", () => {
+  it.each(ALIAS_PEDIDO)("acepta el alias %s y lo usa en la consulta", (alias) => {
+    expect(sqlPedidoInconsistente(alias)).toContain(`= \`${alias}\`.\`id\``);
+  });
+
+  it.each([["pedidos"], ["Pedido`; DROP TABLE pedidos; --"], [""], [undefined]])(
+    "rechaza el alias %p",
+    (alias) => {
+      expect(() => sqlPedidoInconsistente(alias)).toThrow("ALIAS_NO_PERMITIDO");
+    }
+  );
+
+  it("cubre los tres casos de la regla: es_combo raro, set sin elegidos, común con elegidos", () => {
+    const sql = sqlPedidoInconsistente("Pedido");
+    expect(sql).toContain("`pin`.`es_combo` IS NULL OR `pin`.`es_combo` NOT IN (0, 1)");
+    expect(sql).toContain(
+      "(`pin`.`es_combo` = 1) <> EXISTS (SELECT 1 FROM pedido_item_componentes"
+    );
   });
 });

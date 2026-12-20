@@ -16,6 +16,22 @@ const componentesOrdenados = (item) =>
   [...(Array.isArray(item.componentes) ? item.componentes : [])].sort((a, b) => a.id - b.id);
 
 /**
+ * @description **La** regla de un ítem mal guardado (D1, D2 de
+ * claude/diseno-pedido-sets-panel.md): un set sin nada elegido, un ítem común con
+ * elegidos, o `esCombo` que no llegó como booleano. La usan el detalle del panel, la
+ * reposición de stock y cada transición del pedido; su par en SQL es
+ * `sqlPedidoInconsistente` (condiciones.js), y un script contra MySQL comprueba que
+ * digan lo mismo.
+ * @param {{esCombo: *, componentes?: *}} item - Ítem crudo del repositorio.
+ * @returns {boolean} true si el ítem está mal guardado.
+ */
+const esItemInconsistente = (item) => {
+  const esCombo = item?.esCombo;
+  const cuantos = Array.isArray(item?.componentes) ? item.componentes.length : 0;
+  return typeof esCombo !== "boolean" || (esCombo ? cuantos === 0 : cuantos > 0);
+};
+
+/**
  * @description Ítem para el seguimiento público. Sin ids ni sku (Y5): solo qué se
  * compró y qué se eligió.
  * @param {Object} item - Ítem crudo del repositorio.
@@ -47,8 +63,7 @@ const itemPublico = (item) => ({
 const itemPanel = (item) => {
   const componentes = componentesOrdenados(item);
   const esCombo = item.esCombo;
-  const inconsistente =
-    typeof esCombo !== "boolean" || (esCombo ? componentes.length === 0 : componentes.length > 0);
+  const inconsistente = esItemInconsistente(item);
   return {
     producto: item.nombreProducto,
     variante: item.nombreVariante,
@@ -68,4 +83,4 @@ const itemPanel = (item) => {
   };
 };
 
-module.exports = { itemPublico, itemPanel };
+module.exports = { itemPublico, itemPanel, esItemInconsistente };

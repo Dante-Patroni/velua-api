@@ -1,5 +1,6 @@
 const { avisoVencido } = require("./PedidoEstadoService");
-const { itemPanel } = require("./sets/itemsDelPedido");
+const { itemPanel, esItemInconsistente } = require("./sets/itemsDelPedido");
+const { booleanoDeMysql } = require("../repositories/sequelize/condiciones");
 
 /** Pedidos por página si no se pide otra cantidad. */
 const LIMITE_POR_DEFECTO = 20;
@@ -27,6 +28,8 @@ const aFilaPanel = (p, ahora) => ({
   expiraEn: p.expiraEn,
   avisoVencido: avisoVencido(p, ahora),
   revisionPagoDesde: p.revisionPagoDesde ?? null,
+  // Falla cerrado: si la base no devolvió 0, se marca para revisar (D2).
+  inconsistente: booleanoDeMysql(p.inconsistente) !== false,
 });
 
 /**
@@ -88,6 +91,9 @@ const aDetallePanel = (p, ahora) => ({
   notasInternas: p.notasInternas,
   // Con lo elegido en cada set, congelado, y la marca de ítem inconsistente (H8-3).
   items: (p.items ?? []).map(itemPanel),
+  // En el detalle, la marca sale de los ítems con la regla en JS (los ítems ya están
+  // leídos); la fila del listado usa su par en SQL.
+  inconsistente: (p.items ?? []).some(esItemInconsistente),
   eventos: (p.eventos ?? []).map((e) => ({
     campo: e.campo,
     estadoAnterior: e.estadoAnterior,

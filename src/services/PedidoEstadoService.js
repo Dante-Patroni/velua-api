@@ -6,6 +6,7 @@ const {
 const { encolarParaClienta } = require("./mailsClienta");
 const { encolarParaDuena } = require("./mailsDuena");
 const { normalizarOperacion } = require("../utils/operacionBanco");
+const { esItemInconsistente } = require("./sets/itemsDelPedido");
 const { aCentavos, aImporte } = require("../utils/dinero");
 const { plazosTransferencia } = require("../config/transferencia");
 const { configVentaPanel } = require("../config/ventaPanel");
@@ -81,6 +82,25 @@ const sinPuntosFinales = (texto) => {
 const PAGOS_CANCELABLES = Object.freeze(["pendiente", "rechazado"]);
 
 /**
+ * @description Corta si el pedido tiene algún ítem mal guardado (D1 de
+ * claude/diseno-pedido-sets-panel.md). Lee los ítems **dentro de la transacción**,
+ * con el pedido ya bloqueado, y decide con esos datos: no confía en ninguna marca
+ * que venga de afuera. Va en cada transición que mueve el pedido (preparar,
+ * despachar, entregar, cancelar), porque con un ítem roto no se sabe qué armar ni
+ * qué stock devolver.
+ * @param {Object} tx - Repositorio transaccional.
+ * @param {number} pedidoId - Id del pedido (ya bloqueado).
+ * @returns {Promise<void>}
+ * @throws {Error} PEDIDO_INCONSISTENTE si algún ítem está mal guardado.
+ */
+const exigirPedidoConsistente = async (tx, pedidoId) => {
+  const items = await tx.listarItems(pedidoId);
+  if (items.some(esItemInconsistente)) {
+    throw new Error("PEDIDO_INCONSISTENTE");
+  }
+};
+
+/**
  * @description Devuelve al stock las unidades de un pedido, en orden de variante,
  * igual que el checkout bloquea, para que dos transacciones no se traben.
  *
@@ -114,12 +134,14 @@ const reponerStockDelPedido = async (tx, pedidoId) => {
   };
 
   for (const item of await tx.listarItems(pedidoId)) {
-    if (item.esCombo === false) {
-      sumar(item.varianteId, item.cantidad);
-    } else if (item.esCombo === true && (item.componentes ?? []).length > 0) {
+    // La misma regla que el panel y cada transición (esItemInconsistente).
+    if (esItemInconsistente(item)) {
+      throw new Error("PEDIDO_INCONSISTENTE");
+    }
+    if (item.esCombo) {
       for (const c of item.componentes) sumar(c.varianteId, item.cantidad * c.cantidadPorSet);
     } else {
-      throw new Error("PEDIDO_INCONSISTENTE");
+      sumar(item.varianteId, item.cantidad);
     }
   }
 
@@ -337,6 +359,10 @@ class PedidoEstadoService {
       if (!estaVencido(pedido, this.ahora())) {
         return { cancelado: false, motivo: "YA_NO_CORRESPONDE" };
       }
+      // Explícito (D1): con un ítem roto no se sabe qué stock devolver. El job lo
+      // registra como error en cada vuelta y el pedido queda para revisar a mano
+      // (procedimiento en claude/diseno-pedido-sets-panel.md).
+      await exigirPedidoConsistente(tx, pedido.id);
 
       validarTransicion("pago", pedido.estadoPago, "cancelado");
       validarTransicion("preparacion", pedido.estadoPedido, "cancelado");
@@ -1105,8 +1131,8 @@ class PedidoEstadoService {
    * @param {string|null} [cambio.seguimiento] - Código del correo, ya validado.
    * @param {number} cambio.usuarioId - Quién lo hace, para la bitácora.
    * @returns {Promise<{cambiado: boolean, numero: string, motivo?: string}>} Si el estado cambió y el número del pedido; motivo YA_REGISTRADO si ya estaba en ese estado.
-   * @throws {Error} NO_ENCONTRADO, REVISION_DE_PAGO_PENDIENTE, TRANSICION_INVALIDA,
-   *   PAGO_NO_APROBADO, SEGUIMIENTO_REQUERIDO
+   * @throws {Error} NO_ENCONTRADO, REVISION_DE_PAGO_PENDIENTE, PEDIDO_INCONSISTENTE,
+   *   TRANSICION_INVALIDA, PAGO_NO_APROBADO, SEGUIMIENTO_REQUERIDO
    */
   async cambiarEstadoPreparacion(pedidoId, { hacia, seguimiento = null, usuarioId }) {
     if (!AVANCES_PREPARACION.includes(hacia)) {
@@ -1129,6 +1155,10 @@ class PedidoEstadoService {
       if (pedido.revisionPagoDesde) {
         throw new Error("REVISION_DE_PAGO_PENDIENTE");
       }
+      // Antes de validar la transición, para que valga en cualquier destino de la
+      // tabla (también uno que se agregue mañana): un pedido mal guardado no se
+      // prepara, no se despacha y no se entrega (D1).
+      await exigirPedidoConsistente(tx, pedido.id);
       validarTransicion("preparacion", pedido.estadoPedido, hacia);
       if (pedido.estadoPago !== "aprobado") {
         throw new Error("PAGO_NO_APROBADO");
@@ -1364,7 +1394,7 @@ class PedidoEstadoService {
    * @param {boolean} [cancelacion.confirmaSinPago] - Verificó que la transferencia avisada no llegó.
    * @param {number} cancelacion.usuarioId - Quién cancela, para la bitácora.
    * @returns {Promise<{cancelado: boolean, numero: string, motivo?: string}>} Si se canceló y el número del pedido; motivo YA_CANCELADO si ya estaba cancelado.
-   * @throws {Error} DATOS_INVALIDOS, NO_ENCONTRADO, PEDIDO_PAGADO, COMPROBANTE_INFORMADO, TRANSICION_INVALIDA, PAGO_EN_CURSO
+   * @throws {Error} DATOS_INVALIDOS, NO_ENCONTRADO, PEDIDO_INCONSISTENTE, PEDIDO_PAGADO, COMPROBANTE_INFORMADO, TRANSICION_INVALIDA, PAGO_EN_CURSO
    */
   async cancelarManual(pedidoId, { motivo, confirmaSinPago = false, usuarioId }) {
     // Sin puntos ni espacios al final: "....." no es un motivo, y "Pidió
@@ -1384,6 +1414,9 @@ class PedidoEstadoService {
       if (pedido.estadoPago === "cancelado" && pedido.estadoPedido === "cancelado") {
         return { cancelado: false, numero, motivo: "YA_CANCELADO" };
       }
+      // Explícito y primero: el rechazo no depende de que reponer stock falle más
+      // abajo, ni de en qué estado esté el pedido (D1).
+      await exigirPedidoConsistente(tx, pedido.id);
       if (pedido.estadoPago === "aprobado") {
         throw new Error("PEDIDO_PAGADO");
       }

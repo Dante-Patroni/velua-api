@@ -42,6 +42,8 @@ const PEDIDO = {
   seguimiento: null,
   notasCliente: "Tocar timbre",
   notasInternas: null,
+  // Lo calcula la consulta del listado (sqlPedidoInconsistente): 0 o 1.
+  inconsistente: 0,
   items: [
     {
       id: 1,
@@ -52,6 +54,8 @@ const PEDIDO = {
       precioUnitario: "8500.00",
       cantidad: 2,
       subtotal: "17000.00",
+      esCombo: false,
+      componentes: [],
     },
   ],
   eventos: [
@@ -133,6 +137,7 @@ describe("PedidoAdminService.listar", () => {
         expiraEn: null,
         avisoVencido: false,
         revisionPagoDesde: null,
+        inconsistente: false,
       },
     ]);
   });
@@ -281,5 +286,48 @@ describe("PedidoAdminService.detalle", () => {
     repositorio.buscarParaPanel.mockResolvedValue(null);
 
     await expect(servicio(repositorio).detalle(999)).rejects.toThrow("NO_ENCONTRADO");
+  });
+});
+
+describe("PedidoAdminService: inconsistente en la fila y en el detalle (D2)", () => {
+  /**
+   * @description Fila y detalle de un pedido, con el reloj en AHORA.
+   * @param {Object} pedido - Pedido del repositorio.
+   * @returns {Promise<{fila: Object, detalle: Object}>}
+   */
+  const ver = async (pedido) => {
+    const repositorio = {
+      listarParaPanel: jest.fn().mockResolvedValue({ filas: [pedido], total: 1 }),
+      buscarParaPanel: jest.fn().mockResolvedValue(pedido),
+    };
+    const { datos } = await servicio(repositorio).listar();
+    return { fila: datos[0], detalle: await servicio(repositorio).detalle(pedido.id) };
+  };
+
+  it("la fila lee el 1 de la consulta", async () => {
+    const { fila } = await ver({ ...PEDIDO, inconsistente: 1 });
+    expect(fila.inconsistente).toBe(true);
+  });
+
+  it.each([[undefined], [null], ["0"], [false], [2]])(
+    "la fila falla cerrado: %s se marca para revisar",
+    async (valor) => {
+      const { fila } = await ver({ ...PEDIDO, inconsistente: valor });
+      expect(fila.inconsistente).toBe(true);
+    }
+  );
+
+  it("el detalle decide con los ítems, no con la columna de la consulta", async () => {
+    const roto = {
+      ...PEDIDO,
+      inconsistente: 0,
+      items: [{ ...PEDIDO.items[0], esCombo: true, componentes: [] }],
+    };
+    const { detalle } = await ver(roto);
+    expect(detalle.inconsistente).toBe(true);
+    expect(detalle.items[0].inconsistente).toBe(true);
+
+    const sano = await ver({ ...PEDIDO, inconsistente: 1 });
+    expect(sano.detalle.inconsistente).toBe(false);
   });
 });

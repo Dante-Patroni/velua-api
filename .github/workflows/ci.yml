@@ -178,6 +178,9 @@ jobs:
       - name: "Catálogo de sets (H8-3) con MySQL real: la ficha muestra lo que el cotizador vende, con el borde de la fecha"
         run: node scripts/probar-catalogo-sets.js
 
+      - name: "Pedidos mal guardados con MySQL real: la regla en SQL y en JS dicen lo mismo, y no avanzan ni se cancelan"
+        run: node scripts/probar-pedido-inconsistente.js
+
       - name: Guarda del sql_mode con MySQL real
         run: node scripts/probar-sql-mode.js
 

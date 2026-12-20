@@ -1,4 +1,8 @@
-const { itemPublico, itemPanel } = require("../../../src/services/sets/itemsDelPedido");
+const {
+  itemPublico,
+  itemPanel,
+  esItemInconsistente,
+} = require("../../../src/services/sets/itemsDelPedido");
 
 /**
  * Lo que se muestra de cada ítem del pedido (H8-3): seguimiento público y panel.
@@ -134,5 +138,26 @@ describe("itemPanel (detalle del panel)", () => {
   it("es_combo no booleano no se muestra como set", () => {
     expect(itemPanel(item({ esCombo: 1 })).esSet).toBe(false);
     expect(itemPublico(item({ esCombo: 1 })).esSet).toBe(false);
+  });
+});
+
+describe("esItemInconsistente: la regla de un ítem mal guardado (D1, D2)", () => {
+  const elegido = { varianteId: 3, cantidadPorSet: 1 };
+  it.each([
+    ["común sin elegidos", { esCombo: false, componentes: [] }, false],
+    ["set con lo elegido", { esCombo: true, componentes: [elegido] }, false],
+    ["set sin nada elegido", { esCombo: true, componentes: [] }, true],
+    ["común con elegidos", { esCombo: false, componentes: [elegido] }, true],
+    ["set sin la lista de elegidos", { esCombo: true }, true],
+    ["esCombo 1", { esCombo: 1, componentes: [elegido] }, true],
+    ["esCombo null", { esCombo: null, componentes: [] }, true],
+    ["esCombo ausente", { componentes: [] }, true],
+    ["sin ítem", undefined, true],
+  ])("%s → %s", (_caso, item, esperado) => {
+    expect(esItemInconsistente(item)).toBe(esperado);
+  });
+
+  it("el detalle del panel usa la misma regla", () => {
+    expect(itemPanel({ esCombo: true, componentes: [] }).inconsistente).toBe(true);
   });
 });
