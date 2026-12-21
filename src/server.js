@@ -2,6 +2,7 @@ const app = require("./app");
 const db = require("./models");
 const { crearVencimientoReservas } = require("./jobs/vencimientoReservas");
 const { crearEnviadorEmails } = require("./jobs/enviadorEmails");
+const { crearEnviadorMeta } = require("./jobs/enviadorMeta");
 const {
   avisarSiEstaDeshabilitada,
   avisarSiEstaDeshabilitadaEnPanel,
@@ -36,6 +37,9 @@ const iniciar = async () => {
     crearVencimientoReservas(db).iniciar();
     // Sin configuración válida no se arma: avisa por qué y los mails esperan en la cola.
     crearEnviadorEmails(db)?.iniciar();
+    // Compras para Meta: apagado por defecto. Aunque esté apagado, vence la cola y
+    // borra el user agent que ya no hace falta (C13).
+    crearEnviadorMeta(db).iniciar();
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error("Error fatal al iniciar el servidor:", error.message);

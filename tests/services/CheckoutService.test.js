@@ -1380,3 +1380,34 @@ describe("cupo de transferencias sin pagar (H3 de la t46)", () => {
     ).rejects.toThrow("MEDIO_PAGO_NO_DISPONIBLE");
   });
 });
+
+describe("navegador de la compradora para la compra de Meta (C6, C13)", () => {
+  const UA = "Mozilla/5.0 (iPhone)\r\n";
+
+  it("con guardarUserAgent, la tienda lo guarda saneado", async () => {
+    const repo = crearRepositorio();
+
+    await servicioCon(repo, { guardarUserAgent: true }).crearPedido(entrada(), { userAgent: UA });
+
+    expect(repo.estado.pedidos[0].userAgent).toBe("Mozilla/5.0 (iPhone)");
+  });
+
+  it.each([
+    ["sin la opción (integración apagada)", {}],
+    ["con la opción en un valor que no es true", { guardarUserAgent: "true" }],
+  ])("%s: no lo guarda", async (_caso, config) => {
+    const repo = crearRepositorio();
+
+    await servicioCon(repo, config).crearPedido(entrada(), { userAgent: UA });
+
+    expect(repo.estado.pedidos[0].userAgent).toBeNull();
+  });
+
+  it("sin contexto, sigue funcionando y guarda null", async () => {
+    const repo = crearRepositorio();
+
+    await servicioCon(repo, { guardarUserAgent: true }).crearPedido(entrada());
+
+    expect(repo.estado.pedidos[0].userAgent).toBeNull();
+  });
+});

@@ -94,6 +94,10 @@ module.exports = (sequelize) => {
       seguimiento: { type: DataTypes.STRING(120), allowNull: true },
       notasCliente: { type: DataTypes.STRING(500), allowNull: true },
       notasInternas: { type: DataTypes.STRING(500), allowNull: true },
+      // Navegador de la compradora, solo para la compra que se le informa a Meta
+      // (migración 20261221000001). Se guarda únicamente con la integración
+      // encendida y vuelve a null cuando el evento termina (C13). Nunca se muestra.
+      userAgent: { type: DataTypes.STRING(512), allowNull: true },
     },
     {
       sequelize,

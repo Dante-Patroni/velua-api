@@ -14,6 +14,7 @@ const {
   limitadorConsultaPedidos,
 } = require("../middlewares/rateLimitMiddleware");
 const { procesadorPagos } = require("../pagos/procesadorCompartido");
+const { configMeta } = require("../config/meta");
 const { PedidoEstadoService } = require("../services/PedidoEstadoService");
 const { PagoWebhookService } = require("../services/PagoWebhookService");
 const pedidoRepository = new SequelizePedidoRepository(db);
@@ -28,6 +29,8 @@ const controller = new PedidoController(
       transferenciaHabilitada: configTransferencia.habilitada,
       transferenciaPendientesMax: cupoTransferencia.maximo,
       datosTransferencia: configTransferencia.datos,
+      // Con la compra para Meta encendida, el pedido guarda el navegador (C13).
+      guardarUserAgent: configMeta.habilitado,
     },
     undefined,
     procesadorPagos,
