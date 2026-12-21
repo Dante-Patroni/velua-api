@@ -278,6 +278,12 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
    * @returns {Promise<void>}
    */
   async encolarEventoMeta({ pedidoId, eventTime, proximoIntento }) {
+    // Acoplamiento a cuidar (revisión del mentor, #147): este create corre adentro de
+    // la transacción que aprueba el pago. Si el pedido ya tuviera su fila, el índice
+    // único de pedido_id lo haría fallar y, con él, se revertiría la aprobación.
+    // Hoy no se llega: «aprobado» solo pasa a «devuelto», así que un pedido se aprueba
+    // una sola vez. Si algún día se agrega una vuelta a «aprobado», este create tiene
+    // que ser idempotente (por ejemplo, INSERT … ON DUPLICATE KEY UPDATE id = id).
     await this.models.EventoMeta.create(
       { pedidoId, eventTime, proximoIntento },
       { transaction: this.t }
