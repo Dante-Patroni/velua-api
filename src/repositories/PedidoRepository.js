@@ -195,6 +195,15 @@ class PedidoTransaccion {
   }
 
   /**
+   * @description Deja una compra en la bandeja de salida para Meta.
+   * @param {{pedidoId: number, eventTime: Date, proximoIntento: Date}} _evento - Pedido y hora congelada.
+   * @returns {Promise<void>}
+   */
+  async encolarEventoMeta(_evento) {
+    throw new Error("Metodo encolarEventoMeta no implementado");
+  }
+
+  /**
    * @description Lee un pedido y lo bloquea hasta el fin de la transacción.
    * @param {number} _id - Id del pedido.
    * @returns {Promise<Object|null>} Pedido crudo, o null si no existe.

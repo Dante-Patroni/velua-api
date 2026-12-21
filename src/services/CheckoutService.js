@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 
 const { Cotizador } = require("./cotizador");
+const { sanearUserAgent } = require("./eventosMeta");
 const { aCentavos } = require("../utils/dinero");
 const { decidirReintentoMP } = require("./decidirReintentoMP");
 const { estaVencido } = require("./PedidoEstadoService");
@@ -275,12 +276,15 @@ class CheckoutService {
    * mostró, rechaza y el frontend vuelve a cotizar.
    *
    * @param {Object} entrada - Carrito, clienta, entrega, medio de pago y total visto.
+   * @param {Object} [contexto] - Lo que no viene en el cuerpo.
+   * @param {*} [contexto.userAgent] - Encabezado User-Agent. Se guarda solo si la
+   *   configuración lo pide (`guardarUserAgent`, la compra para Meta) y saneado.
    * @returns {Promise<Object>} Número, total, medio de pago, vencimiento y, con
    *   Mercado Pago, `urlPago` (null si el procesador no respondió).
    * @throws {Error} DATOS_INVALIDOS, CARRITO_DESACTUALIZADO, TOTAL_CAMBIO,
    *   CARRITO_SIN_ITEMS_VALIDOS, ZONA_INVALIDA, STOCK_INSUFICIENTE
    */
-  async crearPedido(entrada) {
+  async crearPedido(entrada, { userAgent = null } = {}) {
     validarCoherencia(entrada);
     // Antes de apartar nada: si Mercado Pago no está configurado, un pedido con ese
     // medio no se podría cobrar nunca y su reserva no vencería (el job no cancela
@@ -305,7 +309,9 @@ class CheckoutService {
       if (medioPago === "transferencia") {
         await this.#exigirCupoTransferencia(tx);
       }
-      return this.#crearEnTransaccion(tx, entrada, PERFIL_TIENDA);
+      return this.#crearEnTransaccion(tx, entrada, PERFIL_TIENDA, {
+        userAgent: this.config.guardarUserAgent === true ? sanearUserAgent(userAgent) : null,
+      });
     });
 
     // El id es interno: la respuesta pública identifica el pedido por su número
@@ -503,6 +509,7 @@ class CheckoutService {
    * @param {string|null} [delPedido.detalle=null] - Detalle del evento inicial.
    * @param {string|null} [delPedido.claveVenta=null] - Clave de idempotencia.
    * @param {string|null} [delPedido.huellaVenta=null] - Huella del contenido.
+   * @param {string|null} [delPedido.userAgent=null] - Navegador ya saneado (solo la tienda).
    * @returns {Promise<Object>} Id, número, estado de pago, medio, total y vencimiento.
    * @throws {Error} CARRITO_DESACTUALIZADO, TOTAL_CAMBIO, CARRITO_SIN_ITEMS_VALIDOS,
    *   ZONA_INVALIDA, STOCK_INSUFICIENTE, CLAVE_VENTA_DUPLICADA
@@ -517,6 +524,7 @@ class CheckoutService {
       detalle = null,
       claveVenta = null,
       huellaVenta = null,
+      userAgent = null,
     } = {}
   ) {
     const { items, cliente, entrega, medioPago, totalEsperado, notas } = entrada;
@@ -594,6 +602,7 @@ class CheckoutService {
       notasCliente: notas?.trim() || null,
       claveVenta,
       huellaVenta,
+      userAgent,
     });
 
     await tx.crearItems(

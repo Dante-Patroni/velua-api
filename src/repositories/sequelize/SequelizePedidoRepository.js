@@ -272,6 +272,19 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
   }
 
   /**
+   * @description Deja una compra en la bandeja de salida para Meta. El índice único
+   * de `pedido_id` garantiza una sola compra por pedido (C5).
+   * @param {{pedidoId: number, eventTime: Date, proximoIntento: Date}} evento - Pedido y hora congelada.
+   * @returns {Promise<void>}
+   */
+  async encolarEventoMeta({ pedidoId, eventTime, proximoIntento }) {
+    await this.models.EventoMeta.create(
+      { pedidoId, eventTime, proximoIntento },
+      { transaction: this.t }
+    );
+  }
+
+  /**
    * @description Lee un pedido con FOR UPDATE. Mientras dure la transacción, nadie
    * más puede cambiarlo: si el webhook quiere aprobarlo al mismo tiempo, espera.
    * @param {number} id - Id del pedido.

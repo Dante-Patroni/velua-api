@@ -10,6 +10,8 @@ const { esItemInconsistente } = require("./sets/itemsDelPedido");
 const { aCentavos, aImporte } = require("../utils/dinero");
 const { plazosTransferencia } = require("../config/transferencia");
 const { configVentaPanel } = require("../config/ventaPanel");
+const { configMeta } = require("../config/meta");
+const { encolarEventoMeta } = require("./eventosMeta");
 
 /**
  * @description Indica si un cambio se le avisa a la dueña: todo lo que no hizo
@@ -324,15 +326,19 @@ class PedidoEstadoService {
    * @param {() => Date} [ahora] - Reloj. Se inyecta para poder fijar la hora en los tests.
    * @param {{efectivo: boolean, transferencia: boolean}} [mediosPanel] - Medios
    *   habilitados en las ventas del panel (config/ventaPanel.js).
+   * @param {{habilitado: boolean}} [meta] - Si se encolan las compras para Meta
+   *   (config/meta.js). Apagado por defecto fuera de producción.
    */
   constructor(
     pedidoRepository,
     ahora = () => new Date(),
-    mediosPanel = configVentaPanel.mediosDisponibles
+    mediosPanel = configVentaPanel.mediosDisponibles,
+    meta = configMeta
   ) {
     this.repositorio = pedidoRepository;
     this.ahora = ahora;
     this.mediosPanel = mediosPanel;
+    this.meta = meta;
   }
 
   /**
@@ -584,7 +590,8 @@ class PedidoEstadoService {
   /**
    * @description Efectos de toda aprobación de pago, la registre Mercado Pago o la
    * dueña: el pago pasa a aprobado, el pedido deja de vencer, queda el evento y se
-   * encola el mail de pago confirmado. Si no aprobó la dueña, se le avisa.
+   * encola el mail de pago confirmado. Si no aprobó la dueña, se le avisa. Si
+   * corresponde, encola la compra para Meta.
    * Viven en un solo lugar para que las dos
    * aprobaciones no se comporten distinto con el tiempo. Se llama siempre adentro
    * de una transacción, con el pedido ya bloqueado y validado.
@@ -624,6 +631,13 @@ class PedidoEstadoService {
         datos: { numero: pedido.numero, total: pedido.total, medioPago: pedido.medioPago },
       });
     }
+    // La compra para Meta: solo una fila en la misma transacción. El envío lo hace
+    // el job, afuera: si Meta no responde, el pago se aprueba igual (C1). Las
+    // condiciones (tienda, encendido, user agent) viven en eventosMeta (C3).
+    await encolarEventoMeta(tx, pedido, {
+      habilitado: this.meta?.habilitado,
+      ahora: this.ahora(),
+    });
   }
 
   /**

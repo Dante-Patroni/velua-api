@@ -191,6 +191,14 @@ jobs:
         env:
           TZ: America/Argentina/Buenos_Aires
 
+      # Compras para Meta (claude/diseno-capi-meta-etapa1.md): encolado en la
+      # aprobación, envío a un Meta falso en 127.0.0.1, reintento con el mismo
+      # event_time, interruptor, vencido, limpieza del user agent y SKIP LOCKED.
+      - name: Compras para Meta con MySQL real
+        run: node scripts/probar-enviador-meta.js
+        env:
+          TZ: America/Argentina/Buenos_Aires
+
       - name: Mostrar logs del servidor si falló
         if: failure()
         run: cat server.log
