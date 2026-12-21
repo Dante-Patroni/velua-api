@@ -21,9 +21,10 @@ class PedidoController {
   crear = async (req, res) => {
     try {
       const { items, cliente, entrega, medioPago, totalEsperado, notas } = req.body;
+      const { consentimientoMeta, versionPrivacidad } = req.body;
       const pedido = await this.servicio.crearPedido(
         { items, cliente, entrega, medioPago, totalEsperado, notas },
-        { userAgent: req.get("user-agent") }
+        { userAgent: req.get("user-agent"), consentimientoMeta, versionPrivacidad }
       );
       res.status(201).json(pedido);
     } catch (error) {

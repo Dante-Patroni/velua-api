@@ -1,5 +1,6 @@
 const crypto = require("node:crypto");
 const {
+  resolverConsentimiento,
   sanearUserAgent,
   encolarEventoMeta,
   armarEventoCompra,
@@ -14,6 +15,7 @@ const pedido = (cambios = {}) => ({
   id: 7,
   numero: "VEL-ABC234",
   canal: "tienda",
+  consentimientoMeta: true,
   clienteEmail: "ana@example.com",
   userAgent: UA,
   total: "17000.00",
@@ -36,6 +38,34 @@ describe("sanearUserAgent (C6)", () => {
   );
 });
 
+describe("resolverConsentimiento (C14, C15, condición 1)", () => {
+  it("true con una versión publicada: se guarda con la versión", () => {
+    expect(resolverConsentimiento(true, "1", ["1"])).toEqual({
+      consentimientoMeta: true,
+      consentimientoMetaVersion: "1",
+    });
+  });
+
+  it("toma las versiones publicadas de la configuración", () => {
+    expect(resolverConsentimiento(true, "1").consentimientoMeta).toBe(true);
+  });
+
+  it.each([
+    ["rechazó", false, "1"],
+    ["sin elección", undefined, undefined],
+    ["true sin versión", true, undefined],
+    ["true con una versión vieja o desconocida", true, "0"],
+    ["true con una versión de otro tipo", true, 1],
+    ["un valor parecido a true", "true", "1"],
+    ["1 en lugar de true", 1, "1"],
+  ])("%s: no consintió, y no lanza", (_caso, consentimiento, version) => {
+    expect(resolverConsentimiento(consentimiento, version, ["1"])).toEqual({
+      consentimientoMeta: false,
+      consentimientoMetaVersion: null,
+    });
+  });
+});
+
 describe("encolarEventoMeta (C3, C9)", () => {
   it("compra de la tienda con la integración encendida: una fila con la hora de la aprobación", async () => {
     const tx = armarTx();
@@ -55,6 +85,10 @@ describe("encolarEventoMeta (C3, C9)", () => {
     ["habilitado no booleano (falla segura)", {}, { habilitado: "true" }],
     ["habilitado ausente", {}, { habilitado: undefined }],
     ["venta del panel", { canal: "panel" }, {}],
+    ["sin consentimiento", { consentimientoMeta: false }, {}],
+    ["consentimiento ausente (pedido de antes)", { consentimientoMeta: undefined }, {}],
+    ["consentimiento 1 (no es true)", { consentimientoMeta: 1 }, {}],
+    ['consentimiento "true" como texto', { consentimientoMeta: "true" }, {}],
     ["canal ausente", { canal: undefined }, {}],
     ["sin mail", { clienteEmail: null }, {}],
     ["mail vacío", { clienteEmail: "  " }, {}],

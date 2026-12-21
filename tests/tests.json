@@ -1660,10 +1660,10 @@
               "host": ["{{base_url}}"],
               "path": ["pedidos"]
             },
-            "description": "Crea el pedido con el total que se mostro.",
+            "description": "Crea el pedido con el total que se mostro. Lleva consentimientoMeta true con una versión de privacidad que no existe: la compra sigue igual (condición 1 del mentor).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"cliente\": { \"nombre\": \"Prueba Newman\", \"email\": \"newman@ejemplo.test\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"retiro\" },\n  \"medioPago\": \"transferencia\",\n  \"totalEsperado\": \"{{ped_total}}\"\n}",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"cliente\": { \"nombre\": \"Prueba Newman\", \"email\": \"newman@ejemplo.test\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"retiro\" },\n  \"medioPago\": \"transferencia\",\n  \"totalEsperado\": \"{{ped_total}}\",\n  \"consentimientoMeta\": true,\n  \"versionPrivacidad\": \"no-publicada\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2075,6 +2075,45 @@
                 "exec": [
                   "pm.test('Responde 400', () => pm.response.to.have.status(400));",
                   "pm.test('Indica el campo del mail', () => pm.expect(pm.response.json().details).to.have.property('cliente.email'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /pedidos con consentimiento como texto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pedidos",
+              "host": ["{{base_url}}"],
+              "path": ["pedidos"]
+            },
+            "description": "consentimientoMeta tiene que ser un booleano: \"true\" como texto es 400 (C14).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"cliente\": { \"nombre\": \"Prueba Newman\", \"email\": \"newman@ejemplo.test\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"retiro\" },\n  \"medioPago\": \"transferencia\",\n  \"totalEsperado\": \"{{ped_total}}\",\n  \"consentimientoMeta\": \"true\",\n  \"versionPrivacidad\": \"1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Indica el campo del consentimiento', () => pm.expect(pm.response.json().details).to.have.property('consentimientoMeta'));"
                 ]
               }
             }

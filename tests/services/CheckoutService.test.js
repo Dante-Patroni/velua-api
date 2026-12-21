@@ -789,6 +789,10 @@ describe("registrarVentaDelPanel", () => {
         direccionCalle: null,
         claveVenta: CLAVE,
         huellaVenta: expect.stringMatching(/^[0-9a-f]{64}$/),
+        // Una venta del panel nunca lleva consentimiento ni navegador para Meta (C3, C16)
+        consentimientoMeta: false,
+        consentimientoMetaVersion: null,
+        userAgent: null,
       });
     });
 
@@ -1381,33 +1385,79 @@ describe("cupo de transferencias sin pagar (H3 de la t46)", () => {
   });
 });
 
-describe("navegador de la compradora para la compra de Meta (C6, C13)", () => {
+describe("consentimiento y navegador para la compra de Meta (C6, C13 a C16)", () => {
   const UA = "Mozilla/5.0 (iPhone)\r\n";
+  const ACEPTO = { userAgent: UA, consentimientoMeta: true, versionPrivacidad: "1" };
 
-  it("con guardarUserAgent, la tienda lo guarda saneado", async () => {
+  it("con consentimiento y una versión publicada: lo guarda con la versión, y el navegador saneado", async () => {
     const repo = crearRepositorio();
 
-    await servicioCon(repo, { guardarUserAgent: true }).crearPedido(entrada(), { userAgent: UA });
+    await servicioCon(repo, { guardarUserAgent: true }).crearPedido(entrada(), ACEPTO);
 
-    expect(repo.estado.pedidos[0].userAgent).toBe("Mozilla/5.0 (iPhone)");
+    expect(repo.estado.pedidos[0]).toEqual(
+      expect.objectContaining({
+        consentimientoMeta: true,
+        consentimientoMetaVersion: "1",
+        userAgent: "Mozilla/5.0 (iPhone)",
+      })
+    );
+  });
+
+  it("condición 1: una versión vieja o desconocida no frena la compra; se guarda false", async () => {
+    const repo = crearRepositorio();
+
+    const r = await servicioCon(repo, { guardarUserAgent: true }).crearPedido(entrada(), {
+      ...ACEPTO,
+      versionPrivacidad: "0",
+    });
+
+    expect(r.numero).toBeDefined();
+    expect(repo.estado.pedidos[0]).toEqual(
+      expect.objectContaining({
+        consentimientoMeta: false,
+        consentimientoMetaVersion: null,
+        userAgent: null,
+      })
+    );
+  });
+
+  it("sin consentimiento no guarda el navegador (minimización)", async () => {
+    const repo = crearRepositorio();
+
+    await servicioCon(repo, { guardarUserAgent: true }).crearPedido(entrada(), {
+      ...ACEPTO,
+      consentimientoMeta: false,
+    });
+
+    expect(repo.estado.pedidos[0]).toEqual(
+      expect.objectContaining({ consentimientoMeta: false, userAgent: null })
+    );
   });
 
   it.each([
     ["sin la opción (integración apagada)", {}],
     ["con la opción en un valor que no es true", { guardarUserAgent: "true" }],
-  ])("%s: no lo guarda", async (_caso, config) => {
+  ])("%s: guarda el consentimiento pero no el navegador", async (_caso, config) => {
     const repo = crearRepositorio();
 
-    await servicioCon(repo, config).crearPedido(entrada(), { userAgent: UA });
+    await servicioCon(repo, config).crearPedido(entrada(), ACEPTO);
 
-    expect(repo.estado.pedidos[0].userAgent).toBeNull();
+    expect(repo.estado.pedidos[0]).toEqual(
+      expect.objectContaining({ consentimientoMeta: true, userAgent: null })
+    );
   });
 
-  it("sin contexto, sigue funcionando y guarda null", async () => {
+  it("sin contexto, sigue funcionando: sin consentimiento ni navegador", async () => {
     const repo = crearRepositorio();
 
     await servicioCon(repo, { guardarUserAgent: true }).crearPedido(entrada());
 
-    expect(repo.estado.pedidos[0].userAgent).toBeNull();
+    expect(repo.estado.pedidos[0]).toEqual(
+      expect.objectContaining({
+        consentimientoMeta: false,
+        consentimientoMetaVersion: null,
+        userAgent: null,
+      })
+    );
   });
 });

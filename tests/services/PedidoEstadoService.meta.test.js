@@ -10,6 +10,7 @@ const pedido = (cambios = {}) => ({
   id: 7,
   numero: "VEL-ABC234",
   canal: "tienda",
+  consentimientoMeta: true,
   estadoPago: "pendiente",
   estadoPedido: "nuevo",
   medioPago: "mercadopago",
@@ -62,6 +63,15 @@ describe("la aprobación encola la compra para Meta", () => {
 
   it("apagada: aprueba igual y no encola", async () => {
     const { servicio, tx } = armar(pedido(), APAGADO);
+
+    const r = await servicio.registrarResultadoPago(7, APROBADO);
+
+    expect(r.cambiado).toBe(true);
+    expect(tx.encolarEventoMeta).not.toHaveBeenCalled();
+  });
+
+  it("sin consentimiento en el pedido: aprueba igual y no encola (C16)", async () => {
+    const { servicio, tx } = armar(pedido({ consentimientoMeta: false }));
 
     const r = await servicio.registrarResultadoPago(7, APROBADO);
 

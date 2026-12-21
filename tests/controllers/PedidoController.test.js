@@ -12,7 +12,7 @@ const crearRes = () => {
 };
 
 describe("PedidoController.crear", () => {
-  test("al servicio llegan los campos del checkout y, aparte, el User-Agent (C6)", async () => {
+  test("al servicio llegan los campos del checkout y, aparte, el User-Agent (del encabezado) y el consentimiento", async () => {
     const servicio = { crearPedido: jest.fn(async () => ({ numero: "VEL-ABC234" })) };
     const res = crearRes();
     const body = {
@@ -23,6 +23,8 @@ describe("PedidoController.crear", () => {
       totalEsperado: "100.00",
       notas: "",
       userAgent: "lo que diga el cuerpo no cuenta",
+      consentimientoMeta: true,
+      versionPrivacidad: "1",
     };
     const req = { body, get: jest.fn((h) => (h === "user-agent" ? "Mozilla/5.0" : undefined)) };
 
@@ -37,7 +39,7 @@ describe("PedidoController.crear", () => {
         totalEsperado: body.totalEsperado,
         notas: body.notas,
       },
-      { userAgent: "Mozilla/5.0" }
+      { userAgent: "Mozilla/5.0", consentimientoMeta: true, versionPrivacidad: "1" }
     );
     expect(res.status).toHaveBeenCalledWith(201);
   });

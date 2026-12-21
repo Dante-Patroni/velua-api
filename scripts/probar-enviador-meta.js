@@ -3,11 +3,12 @@
  * No llama a Meta: levanta un servidor falso en 127.0.0.1 que anota lo que recibe
  * y responde lo que cada paso le pide. El token es inventado.
  *
- * 1. La migración: `pedidos.user_agent` y `eventos_meta` con `pedido_id` único.
+ * 1. La migración: `pedidos.user_agent`, `eventos_meta` con `pedido_id` único y el
+ *    consentimiento por pedido (`consentimiento_meta` NOT NULL DEFAULT false).
  * 2. Encolado (C1, C3, C5): aprobar un pago de la tienda deja una fila con la hora
  *    de la aprobación; aprobarlo de nuevo no deja otra; el índice único rechaza una
- *    segunda fila; una venta del panel y un pedido sin user agent no encolan; con la
- *    integración apagada, tampoco.
+ *    segunda fila; una venta del panel, un pedido sin user agent y uno sin
+ *    consentimiento no encolan; con la integración apagada, tampoco.
  * 3. Envío (C2): el cuerpo que recibe Meta tiene exactamente las claves del diseño,
  *    el mail con hash, el token en el cuerpo y no en la URL.
  * 4. Reintento (C9): un 500 deja la fila pendiente con espera, y el reintento manda
@@ -122,6 +123,8 @@ const crearPedido = async (cambios = {}) => {
     estadoPago: "pendiente",
     expiraEn: new Date(Date.now() + 60 * 60 * 1000),
     userAgent: UA,
+    consentimientoMeta: true,
+    consentimientoMetaVersion: "1",
     ...cambios,
   });
   return p.get({ plain: true });
@@ -196,6 +199,29 @@ const probar = async () => {
     "eventos_meta.pedido_id tiene índice único",
     indices.some((i) => Number(i.Non_unique) === 0)
   );
+  const [[cons]] = await db.sequelize.query(
+    "SELECT COLUMN_DEFAULT AS d, IS_NULLABLE AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pedidos' AND COLUMN_NAME = 'consentimiento_meta'"
+  );
+  verificar(
+    "consentimiento_meta es NOT NULL con default false (C16)",
+    cons && cons.n === "NO" && String(cons.d) === "0",
+    cons
+  );
+  const sinDecir = await db.Pedido.create({
+    numero: `VEL-D${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
+    clienteNombre: "Prueba Meta",
+    clienteEmail: `sin-decir@${DOMINIO}`,
+    clienteTelefono: "0000000000",
+    metodoEntrega: "retiro",
+    subtotal: "1000.00",
+    total: "1000.00",
+    medioPago: "mercadopago",
+  });
+  const [[crudo]] = await db.sequelize.query(
+    "SELECT consentimiento_meta AS c FROM pedidos WHERE id = :id",
+    { replacements: { id: sinDecir.id } }
+  );
+  verificar("un pedido que no lo dice queda en false en la base", Number(crudo?.c) === 0, crudo);
 
   console.log("\n2. Encolado");
   const aprobadaEn = new Date(Math.floor(Date.now() / 1000) * 1000);
@@ -230,6 +256,15 @@ const probar = async () => {
   const sinUa = await crearPedido({ userAgent: null });
   await aprobar(sinUa.id);
   verificar("un pedido sin user agent no encola", (await filasDe(sinUa.id)).length === 0);
+  const sinConsentimiento = await crearPedido({
+    consentimientoMeta: false,
+    consentimientoMetaVersion: null,
+  });
+  await aprobar(sinConsentimiento.id);
+  verificar(
+    "un pedido sin consentimiento no encola (C16)",
+    (await filasDe(sinConsentimiento.id)).length === 0
+  );
   const apagada = await crearPedido();
   await aprobar(apagada.id, { habilitado: false });
   verificar("con la integración apagada no encola", (await filasDe(apagada.id)).length === 0);
