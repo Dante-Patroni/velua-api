@@ -1,7 +1,7 @@
 const crypto = require("crypto");
 
 const { Cotizador } = require("./cotizador");
-const { sanearUserAgent } = require("./eventosMeta");
+const { sanearUserAgent, resolverConsentimiento } = require("./eventosMeta");
 const { aCentavos } = require("../utils/dinero");
 const { decidirReintentoMP } = require("./decidirReintentoMP");
 const { estaVencido } = require("./PedidoEstadoService");
@@ -277,14 +277,20 @@ class CheckoutService {
    *
    * @param {Object} entrada - Carrito, clienta, entrega, medio de pago y total visto.
    * @param {Object} [contexto] - Lo que no viene en el cuerpo.
-   * @param {*} [contexto.userAgent] - Encabezado User-Agent. Se guarda solo si la
-   *   configuración lo pide (`guardarUserAgent`, la compra para Meta) y saneado.
+   * @param {*} [contexto.userAgent] - Encabezado User-Agent. Se guarda saneado, solo
+   *   si la configuración lo pide (`guardarUserAgent`, la compra para Meta) y la
+   *   clienta consintió: sin consentimiento no hace falta (minimización).
+   * @param {*} [contexto.consentimientoMeta] - La elección del aviso de privacidad.
+   * @param {*} [contexto.versionPrivacidad] - La versión del texto que vio.
    * @returns {Promise<Object>} Número, total, medio de pago, vencimiento y, con
    *   Mercado Pago, `urlPago` (null si el procesador no respondió).
    * @throws {Error} DATOS_INVALIDOS, CARRITO_DESACTUALIZADO, TOTAL_CAMBIO,
    *   CARRITO_SIN_ITEMS_VALIDOS, ZONA_INVALIDA, STOCK_INSUFICIENTE
    */
-  async crearPedido(entrada, { userAgent = null } = {}) {
+  async crearPedido(
+    entrada,
+    { userAgent = null, consentimientoMeta = false, versionPrivacidad = null } = {}
+  ) {
     validarCoherencia(entrada);
     // Antes de apartar nada: si Mercado Pago no está configurado, un pedido con ese
     // medio no se podría cobrar nunca y su reserva no vencería (el job no cancela
@@ -309,8 +315,12 @@ class CheckoutService {
       if (medioPago === "transferencia") {
         await this.#exigirCupoTransferencia(tx);
       }
+      const consentimiento = resolverConsentimiento(consentimientoMeta, versionPrivacidad);
+      const guardarNavegador =
+        this.config.guardarUserAgent === true && consentimiento.consentimientoMeta === true;
       return this.#crearEnTransaccion(tx, entrada, PERFIL_TIENDA, {
-        userAgent: this.config.guardarUserAgent === true ? sanearUserAgent(userAgent) : null,
+        userAgent: guardarNavegador ? sanearUserAgent(userAgent) : null,
+        ...consentimiento,
       });
     });
 
@@ -510,6 +520,8 @@ class CheckoutService {
    * @param {string|null} [delPedido.claveVenta=null] - Clave de idempotencia.
    * @param {string|null} [delPedido.huellaVenta=null] - Huella del contenido.
    * @param {string|null} [delPedido.userAgent=null] - Navegador ya saneado (solo la tienda).
+   * @param {boolean} [delPedido.consentimientoMeta=false] - Consentimiento ya resuelto (solo la tienda).
+   * @param {string|null} [delPedido.consentimientoMetaVersion=null] - Versión aceptada.
    * @returns {Promise<Object>} Id, número, estado de pago, medio, total y vencimiento.
    * @throws {Error} CARRITO_DESACTUALIZADO, TOTAL_CAMBIO, CARRITO_SIN_ITEMS_VALIDOS,
    *   ZONA_INVALIDA, STOCK_INSUFICIENTE, CLAVE_VENTA_DUPLICADA
@@ -525,6 +537,8 @@ class CheckoutService {
       claveVenta = null,
       huellaVenta = null,
       userAgent = null,
+      consentimientoMeta = false,
+      consentimientoMetaVersion = null,
     } = {}
   ) {
     const { items, cliente, entrega, medioPago, totalEsperado, notas } = entrada;
@@ -603,6 +617,8 @@ class CheckoutService {
       claveVenta,
       huellaVenta,
       userAgent,
+      consentimientoMeta,
+      consentimientoMetaVersion,
     });
 
     await tx.crearItems(

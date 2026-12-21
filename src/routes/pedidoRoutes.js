@@ -112,6 +112,19 @@ const validarPedido = [
     .withMessage("Tiene que ser un importe"),
   textoOpcional("notas", 500),
 
+  // Consentimiento del aviso de privacidad (claude/diseno-capi-meta-etapa1.md). Solo
+  // el tipo da 400: `"true"` como texto no es un booleano (C14). El valor lo decide
+  // el servicio, y una versión vieja o desconocida queda como «no consintió», nunca
+  // un error que frene la compra (condición 1 del mentor).
+  body("consentimientoMeta")
+    .optional()
+    .custom((v) => typeof v === "boolean")
+    .withMessage("Tiene que ser true o false"),
+  body("versionPrivacidad")
+    .optional()
+    .custom((v) => typeof v === "string")
+    .withMessage("Tiene que ser texto"),
+
   manejarErroresValidacion,
 ];
 

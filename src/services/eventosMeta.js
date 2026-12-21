@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const { VERSIONES_PRIVACIDAD } = require("../config/meta");
 
 /**
  * Compras para la API de Conversiones de Meta (claude/diseno-capi-meta-etapa1.md).
@@ -37,6 +38,34 @@ const sanearUserAgent = (valor) => {
 };
 
 /**
+ * @description Decide qué consentimiento queda guardado en el pedido (C14, C15).
+ *
+ * Solo `true` (booleano) con una versión publicada del texto cuenta como
+ * consentimiento. Todo lo demás —ausente, una versión vieja o desconocida— es
+ * «no consintió», y la compra sigue igual (condición 1 del mentor: el
+ * consentimiento nunca rompe la compra). Un tipo inválido lo frena antes la ruta.
+ *
+ * @param {*} consentimientoMeta - Lo que mandó la tienda.
+ * @param {*} versionPrivacidad - La versión del texto que vio la clienta.
+ * @param {readonly string[]} [versiones] - Versiones publicadas que cubren el envío.
+ * @returns {{consentimientoMeta: boolean, consentimientoMetaVersion: string|null}}
+ *   Lo que se guarda en el pedido.
+ */
+const resolverConsentimiento = (
+  consentimientoMeta,
+  versionPrivacidad,
+  versiones = VERSIONES_PRIVACIDAD
+) => {
+  const acepto =
+    consentimientoMeta === true &&
+    typeof versionPrivacidad === "string" &&
+    versiones.includes(versionPrivacidad);
+  return acepto
+    ? { consentimientoMeta: true, consentimientoMetaVersion: versionPrivacidad }
+    : { consentimientoMeta: false, consentimientoMetaVersion: null };
+};
+
+/**
  * @description Encola la compra para Meta, dentro de la transacción que aprueba el
  * pago (C1: solo una fila; el envío lo hace el job, afuera). Falla segura: cualquier
  * condición que no se cumpla exactamente deja el pedido sin evento (C3).
@@ -54,6 +83,8 @@ const sanearUserAgent = (valor) => {
 const encolarEventoMeta = async (tx, pedido, { habilitado, ahora }) => {
   if (habilitado !== true) return false;
   if (pedido?.canal !== "tienda") return false;
+  // Solo con el consentimiento de este pedido (C16): `true`, nunca un valor parecido.
+  if (pedido.consentimientoMeta !== true) return false;
   if (typeof pedido.clienteEmail !== "string" || pedido.clienteEmail.trim() === "") return false;
   // Meta exige el navegador en un evento de sitio web: los pedidos de antes de
   // este cambio no lo tienen y no mandan nada.
@@ -119,6 +150,7 @@ const armarEventoCompra = ({ numero, total, clienteEmail, userAgent, eventTime }
 };
 
 module.exports = {
+  resolverConsentimiento,
   sanearUserAgent,
   encolarEventoMeta,
   armarEventoCompra,

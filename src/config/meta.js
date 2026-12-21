@@ -87,7 +87,23 @@ function leerConfigMeta(env = process.env) {
   });
 }
 
+/**
+ * Versiones publicadas del texto de privacidad cuyo consentimiento cubre la compra
+ * que se le informa a Meta desde el servidor (claude/diseno-capi-meta-etapa1.md,
+ * condición 2 del mentor: el alcance va por versión). Una versión nueva entra acá
+ * solo si su texto también describe este envío. Una que no está en la lista se toma
+ * como «no consintió» (condición 1): nunca rompe la compra.
+ */
+const VERSIONES_PRIVACIDAD = Object.freeze(["1"]);
+
 /** La configuración del proceso, leída una vez al cargar. */
 const configMeta = leerConfigMeta();
 
-module.exports = { leerConfigMeta, configMeta, AMBIENTES, VERSION_POR_DEFECTO, HOST_GRAPH };
+module.exports = {
+  leerConfigMeta,
+  configMeta,
+  AMBIENTES,
+  VERSION_POR_DEFECTO,
+  HOST_GRAPH,
+  VERSIONES_PRIVACIDAD,
+};

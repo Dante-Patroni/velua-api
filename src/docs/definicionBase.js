@@ -1137,6 +1137,17 @@ module.exports = {
             example: "23500.00",
           },
           notas: { type: "string", nullable: true, maxLength: 500 },
+          consentimientoMeta: {
+            type: "boolean",
+            description:
+              "Elección del aviso de privacidad: si la clienta acepta que se le informe la compra a Meta. Ausente = false. Solo un booleano: otro tipo es 400.",
+          },
+          versionPrivacidad: {
+            type: "string",
+            example: "1",
+            description:
+              "Versión del texto de privacidad que vio. Si no es una versión publicada, el consentimiento se guarda como false (la compra sigue igual).",
+          },
         },
       },
       PedidoCreado: {
