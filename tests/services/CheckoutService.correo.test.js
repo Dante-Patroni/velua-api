@@ -1,4 +1,10 @@
+jest.mock("../../src/services/envios/coherenciaEnvio", () => {
+  const real = jest.requireActual("../../src/services/envios/coherenciaEnvio");
+  return { exigirEnvioCoherente: jest.fn(real.exigirEnvioCoherente) };
+});
+
 const { CheckoutService } = require("../../src/services/CheckoutService");
+const { exigirEnvioCoherente } = require("../../src/services/envios/coherenciaEnvio");
 const { Cotizador } = require("../../src/services/cotizador");
 
 /**
@@ -340,6 +346,29 @@ describe("CheckoutService con envío por Correo", () => {
           entrada({ entrega: { metodo: "correo", correo: { tipo: "x" } } })
         )
       ).rejects.toThrow("DATOS_INVALIDOS");
+    });
+  });
+
+  describe("invariante de la entrega (revisión del mentor)", () => {
+    it("se exige antes de guardar, con lo que se va a guardar", async () => {
+      const repo = crearRepositorio();
+      await servicioCon(repo).crearPedido(entrada());
+      expect(exigirEnvioCoherente).toHaveBeenLastCalledWith({
+        metodoEntrega: "envio",
+        zonaEnvioId: null,
+        envioOrigen: "correo",
+      });
+    });
+
+    it("si no se cumple, el pedido no se guarda y el stock no se toca", async () => {
+      const repo = crearRepositorio();
+      exigirEnvioCoherente.mockImplementationOnce(() => {
+        throw new Error("ENVIO_INCOHERENTE");
+      });
+
+      await expect(servicioCon(repo).crearPedido(entrada())).rejects.toThrow("ENVIO_INCOHERENTE");
+      expect(repo.tx.crearPedido).not.toHaveBeenCalled();
+      expect(repo.estado.variantes[0].stock).toBe(10);
     });
   });
 

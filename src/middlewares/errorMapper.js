@@ -67,10 +67,25 @@ const ERROR_HTTP_MAP = {
   // 503
   PROCESADOR_NO_CONFIGURADO: 503,
   MEDIO_PAGO_NO_DISPONIBLE: 503,
-  // El envío por Correo no se puede cotizar ahora (apagado, sin peso, el Correo no
-  // responde, tope lleno): `details.motivo` dice cuál, con un código propio.
+  // El envío por Correo no se puede cotizar: `details.motivo` dice por qué, con un
+  // código propio. 503 cuando es del Correo o de la configuración (apagado, no
+  // responde, tope lleno, sin tarifa); 422 cuando es del pedido (MOTIVOS_DEL_PEDIDO).
   ENVIO_NO_DISPONIBLE: 503,
 };
+
+/**
+ * Motivos de ENVIO_NO_DISPONIBLE que dependen de lo que mandó la clienta (el carrito o
+ * la sucursal), no de que el Correo esté disponible: responden 422. Así nadie genera
+ * errores 5xx a voluntad con una sucursal inventada, y un 503 en el log significa de
+ * verdad que el Correo o la configuración fallaron. Un motivo que no está acá es 503.
+ */
+const MOTIVOS_DEL_PEDIDO = Object.freeze([
+  "PESO_INVALIDO",
+  "NO_ENTRA",
+  "EXCEDE_LIMITES",
+  "SUCURSAL_INVALIDA",
+  "DATOS_INVALIDOS",
+]);
 
 /**
  * @description Errores del parser de cuerpos de Express. Traen un mensaje técnico
@@ -138,7 +153,10 @@ function obtenerCodigoError(error) {
 function manejarErrorHttp(error, res) {
   const codigo = obtenerCodigoError(error);
   // El código puede venir del mensaje de un error ajeno: solo claves propias del mapa.
-  const status = entradaPropia(ERROR_HTTP_MAP, codigo) || 500;
+  let status = entradaPropia(ERROR_HTTP_MAP, codigo) || 500;
+  if (codigo === "ENVIO_NO_DISPONIBLE" && MOTIVOS_DEL_PEDIDO.includes(error?.details?.motivo)) {
+    status = 422;
+  }
 
   const statusCliente = status === 500 ? statusDeErrorDelCliente(error) : null;
   if (statusCliente) {
@@ -172,5 +190,6 @@ function manejarErrorHttp(error, res) {
 
 module.exports = {
   ERROR_HTTP_MAP,
+  MOTIVOS_DEL_PEDIDO,
   manejarErrorHttp,
 };

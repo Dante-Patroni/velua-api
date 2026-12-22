@@ -1309,7 +1309,7 @@
       },
       "EnvioCorreoEntrada": {
         "type": "object",
-        "description": "Envío por Correo (diseno-e1-tienda-correo.md). Claves exactas: a domicilio, tipo, provincia y cp; a sucursal, tipo, provincia y sucursal. Nunca un costo: el precio lo pide el servidor al Correo. Con el envío por Correo apagado, o si no se puede cotizar, 503 ENVIO_NO_DISPONIBLE con details.motivo (DESHABILITADO, CORREO_NO_DISPONIBLE, SIN_TARIFA, PESO_INVALIDO, NO_ENTRA, EXCEDE_LIMITES).",
+        "description": "Envío por Correo (diseno-e1-tienda-correo.md). Claves exactas: a domicilio, tipo, provincia y cp; a sucursal, tipo, provincia y sucursal. Nunca un costo: el precio lo pide el servidor al Correo. Si no se puede cotizar, ENVIO_NO_DISPONIBLE con details.motivo: 503 si es del Correo o de la configuración (DESHABILITADO, CORREO_NO_DISPONIBLE, SIN_TARIFA); 422 si es del pedido (PESO_INVALIDO, NO_ENTRA, EXCEDE_LIMITES, SUCURSAL_INVALIDA).",
         "required": [
           "tipo",
           "provincia"
@@ -3659,7 +3659,7 @@
             }
           },
           "503": {
-            "description": "PROCESADOR_NO_CONFIGURADO: se eligió Mercado Pago y no está configurado. MEDIO_PAGO_NO_DISPONIBLE: se eligió transferencia y no hay datos bancarios válidos, o ya hay en la tienda el máximo de pedidos por transferencia sin pagar (TRANSFERENCIA_PENDIENTES_MAX, 3 por defecto; no dice cuántos). ENVIO_NO_DISPONIBLE: con envío por Correo, si está apagado o no se pudo cotizar (`details.motivo`; el frontend ofrece retiro). En todos los casos no se crea el pedido ni se aparta stock; con un medio de pago, el frontend ofrece el otro.\n",
+            "description": "PROCESADOR_NO_CONFIGURADO: se eligió Mercado Pago y no está configurado. MEDIO_PAGO_NO_DISPONIBLE: se eligió transferencia y no hay datos bancarios válidos, o ya hay en la tienda el máximo de pedidos por transferencia sin pagar (TRANSFERENCIA_PENDIENTES_MAX, 3 por defecto; no dice cuántos). ENVIO_NO_DISPONIBLE: con envío por Correo, si está apagado o el Correo no cotiza (`details.motivo`; el frontend ofrece retiro). Si el motivo es del pedido (sin peso, no entra, sucursal inválida), 422. En todos los casos no se crea el pedido ni se aparta stock; con un medio de pago, el frontend ofrece el otro.\n",
             "content": {
               "application/json": {
                 "schema": {
@@ -3980,6 +3980,16 @@
               }
             }
           },
+          "422": {
+            "description": "ENVIO_NO_DISPONIBLE por algo del pedido: `details.motivo` PESO_INVALIDO, NO_ENTRA, EXCEDE_LIMITES o SUCURSAL_INVALIDA.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Demasiadas peticiones. Con `correo`, además, 20 cada 5 minutos por IP (compartido con POST /pedidos con envío por Correo y con las sucursales).\n",
             "content": {
@@ -3994,7 +4004,7 @@
             }
           },
           "503": {
-            "description": "ENVIO_NO_DISPONIBLE: con `correo`, si el envío por Correo está apagado en la tienda o no se pudo cotizar. `details.motivo` dice por qué (código propio). Nunca se cobra un precio supuesto: la tienda ofrece retiro.\n",
+            "description": "ENVIO_NO_DISPONIBLE: con `correo`, si el envío por Correo está apagado en la tienda o el Correo no cotiza (DESHABILITADO, CORREO_NO_DISPONIBLE, SIN_TARIFA). Nunca se cobra un precio supuesto: la tienda ofrece retiro.\n",
             "content": {
               "application/json": {
                 "schema": {

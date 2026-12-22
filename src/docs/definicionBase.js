@@ -875,7 +875,7 @@ module.exports = {
       EnvioCorreoEntrada: {
         type: "object",
         description:
-          "Envío por Correo (diseno-e1-tienda-correo.md). Claves exactas: a domicilio, tipo, provincia y cp; a sucursal, tipo, provincia y sucursal. Nunca un costo: el precio lo pide el servidor al Correo. Con el envío por Correo apagado, o si no se puede cotizar, 503 ENVIO_NO_DISPONIBLE con details.motivo (DESHABILITADO, CORREO_NO_DISPONIBLE, SIN_TARIFA, PESO_INVALIDO, NO_ENTRA, EXCEDE_LIMITES).",
+          "Envío por Correo (diseno-e1-tienda-correo.md). Claves exactas: a domicilio, tipo, provincia y cp; a sucursal, tipo, provincia y sucursal. Nunca un costo: el precio lo pide el servidor al Correo. Si no se puede cotizar, ENVIO_NO_DISPONIBLE con details.motivo: 503 si es del Correo o de la configuración (DESHABILITADO, CORREO_NO_DISPONIBLE, SIN_TARIFA); 422 si es del pedido (PESO_INVALIDO, NO_ENTRA, EXCEDE_LIMITES, SUCURSAL_INVALIDA).",
         required: ["tipo", "provincia"],
         properties: {
           tipo: { type: "string", enum: ["domicilio", "sucursal"] },

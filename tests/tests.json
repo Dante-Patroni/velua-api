@@ -4294,6 +4294,51 @@
           ]
         },
         {
+          "name": "POST /cotizar con envio por Correo y una variante sin peso (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "description": "La variante creada por la coleccion no tiene peso: sin peso no se arma el paquete y no se cotiza con el Correo. Es un motivo del pedido, no del Correo: 422 con details.motivo PESO_INVALIDO (no 503; revision del mentor del PR 2).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{variante_a}}, \"cantidad\": 1 }],\n  \"correo\": { \"tipo\": \"domicilio\", \"provincia\": \"X\", \"cp\": \"5000\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 422', () => pm.response.to.have.status(422));",
+                  "const r = pm.response.json();",
+                  "pm.test('Devuelve ENVIO_NO_DISPONIBLE', () => pm.expect(r.error).to.eql('ENVIO_NO_DISPONIBLE'));",
+                  "pm.test('Con el motivo PESO_INVALIDO', () => pm.expect(r.details).to.eql({ motivo: 'PESO_INVALIDO' }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "PATCH desactivar una variante",
           "request": {
             "method": "PATCH",

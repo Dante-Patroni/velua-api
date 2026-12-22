@@ -167,7 +167,7 @@ describe("Cotizador con envío por Correo", () => {
     });
   });
 
-  it("una sucursal que no está en la lista: DATOS_INVALIDOS en correo.sucursal", async () => {
+  it("una sucursal que no está en la lista: ENVIO_NO_DISPONIBLE con motivo SUCURSAL_INVALIDA", async () => {
     const cotizador = new Cotizador(repositorioCon([variante()]), {
       envioCorreo: envioCorreoCon({ ok: false, motivo: "SUCURSAL_INVALIDA" }),
     });
@@ -177,9 +177,22 @@ describe("Cotizador con envío por Correo", () => {
         correo: { tipo: "sucursal", provincia: "B", sucursal: "Z9" },
       })
     ).rejects.toMatchObject({
-      message: "DATOS_INVALIDOS",
-      details: { "correo.sucursal": expect.any(String) },
+      message: "ENVIO_NO_DISPONIBLE",
+      details: { motivo: "SUCURSAL_INVALIDA" },
     });
+  });
+
+  it("un envío del checkout sin zona ni Correo se rechaza: nunca se cotiza como retiro", async () => {
+    const cotizador = new Cotizador(repositorioCon([variante()]));
+    await expect(cotizador.cotizar({ items: items(), metodoEntrega: "envio" })).rejects.toThrow(
+      "ZONA_INVALIDA"
+    );
+  });
+
+  it("la vista previa sin zona ni Correo sigue cotizando sin envío", async () => {
+    const cotizador = new Cotizador(repositorioCon([variante()]));
+    const r = await cotizador.cotizar({ items: items() });
+    expect(r.totales.costoEnvio).toBe("0.00");
   });
 
   it("correo y zona juntos: DATOS_INVALIDOS", async () => {

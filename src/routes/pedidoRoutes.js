@@ -209,8 +209,9 @@ const validarPedido = [
  *           no hay datos bancarios válidos, o ya hay en la tienda el máximo de
  *           pedidos por transferencia sin pagar (TRANSFERENCIA_PENDIENTES_MAX, 3
  *           por defecto; no dice cuántos). ENVIO_NO_DISPONIBLE: con envío por
- *           Correo, si está apagado o no se pudo cotizar (`details.motivo`; el
- *           frontend ofrece retiro). En todos los casos no se crea el pedido ni se
+ *           Correo, si está apagado o el Correo no cotiza (`details.motivo`; el
+ *           frontend ofrece retiro). Si el motivo es del pedido (sin peso, no entra,
+ *           sucursal inválida), 422. En todos los casos no se crea el pedido ni se
  *           aparta stock; con un medio de pago, el frontend ofrece el otro.
  *         content:
  *           application/json:

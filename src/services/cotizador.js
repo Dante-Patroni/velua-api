@@ -195,7 +195,13 @@ class Cotizador {
    *
    * @param {Object} pedido - Datos de la cotización.
    * @param {Array<{varianteId: number, cantidad: number}>} pedido.items - Carrito.
-   * @param {number} [pedido.zonaEnvioId] - Zona elegida. Sin zona, se cotiza como retiro.
+   * @param {number} [pedido.zonaEnvioId] - Zona elegida. Sin zona y sin `correo`, la
+   *   vista previa del carrito (`/cotizar`) se cotiza sin envío; un pedido con
+   *   `metodoEntrega: "envio"` sin zona ni `correo` se rechaza (ZONA_INVALIDA): un envío
+   *   por Correo también se guarda sin zona, y nunca tiene que volver a cotizarse
+   *   como si fuera un retiro gratis.
+   * @param {string} [pedido.metodoEntrega] - Lo pasa el núcleo del checkout (tienda y
+   *   panel): `envio`, `retiro` o `en_mano`. La vista previa no lo pasa.
    * @param {string} [pedido.medioPago] - "transferencia" o "mercadopago"; "efectivo"
    *   solo con `incluirEfectivo`.
    * @param {boolean} [pedido.incluirEfectivo=false] - Solo la ruta del panel lo pasa.
@@ -238,10 +244,16 @@ class Cotizador {
     canalEnvio,
     envioPrecotizado,
     incluirPrecotizacion = false,
+    metodoEntrega,
   }) {
     const conCorreo = correo !== undefined && correo !== null;
-    if (conCorreo && zonaEnvioId !== undefined && zonaEnvioId !== null) {
+    const conZona = zonaEnvioId !== undefined && zonaEnvioId !== null;
+    if (conCorreo && conZona) {
       throw datosInvalidos({ zonaEnvioId: "Con envío por Correo no va zona" });
+    }
+    // Un envío sin zona y sin Correo no tiene precio: nunca se cotiza como retiro.
+    if (metodoEntrega === "envio" && !conZona && !conCorreo) {
+      throw new Error("ZONA_INVALIDA");
     }
     const medios = incluirEfectivo === true ? [...MEDIOS_PAGO, ...MEDIOS_SOLO_PANEL] : MEDIOS_PAGO;
 
@@ -731,8 +743,8 @@ class Cotizador {
    * @param {Object} [opciones.envioPrecotizado] - Precotización (solo en la transacción).
    * @returns {Promise<Object>} `{ tipo, provincia, cp, sucursal, cpDestino, paquete,
    *   precioCentavos, demoraMinDias, demoraMaxDias }`.
-   * @throws {Error} ENVIO_NO_DISPONIBLE con `details.motivo`; DATOS_INVALIDOS si la
-   *   sucursal no está en la lista de su provincia; TOTAL_CAMBIO.
+   * @throws {Error} ENVIO_NO_DISPONIBLE con `details.motivo` (SUCURSAL_INVALIDA si la
+   *   sucursal no está en la lista de su provincia); TOTAL_CAMBIO.
    */
   async #cotizarCorreo(lineas, porId, correo, { canalEnvio, envioPrecotizado }) {
     const resultado = calcularPaquete(
@@ -763,9 +775,6 @@ class Cotizador {
     if (this.envioCorreo === null) throw envioNoDisponible("DESHABILITADO");
     const tarifa = await this.envioCorreo.cotizar({ paquete, correo: destino, canal: canalEnvio });
     if (!tarifa.ok) {
-      if (tarifa.motivo === "SUCURSAL_INVALIDA") {
-        throw datosInvalidos({ "correo.sucursal": "Esa sucursal no está disponible" });
-      }
       throw envioNoDisponible(tarifa.motivo);
     }
     return Object.freeze({
@@ -805,7 +814,8 @@ class Cotizador {
 
   /**
    * @description Busca la zona de envío elegida.
-   * @param {number} [zonaEnvioId] - Zona elegida. Sin zona, es retiro en persona.
+   * @param {number} [zonaEnvioId] - Zona elegida. Sin zona: null (retiro, o la vista
+   *   previa del carrito; un envío sin zona ni Correo ya se rechazó en `cotizar`).
    * @returns {Promise<Object|null>} La zona, o null si es retiro.
    * @throws {Error} ZONA_INVALIDA si la zona no existe o está inactiva.
    */

@@ -111,11 +111,19 @@ const validarCotizacion = [
  *               $ref: '#/components/schemas/Error'
  *             example:
  *               error: LIMITE_SUPERADO
+ *       422:
+ *         description: >
+ *           ENVIO_NO_DISPONIBLE por algo del pedido: `details.motivo` PESO_INVALIDO,
+ *           NO_ENTRA, EXCEDE_LIMITES o SUCURSAL_INVALIDA.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
  *       503:
  *         description: >
  *           ENVIO_NO_DISPONIBLE: con `correo`, si el envío por Correo está apagado en
- *           la tienda o no se pudo cotizar. `details.motivo` dice por qué (código
- *           propio). Nunca se cobra un precio supuesto: la tienda ofrece retiro.
+ *           la tienda o el Correo no cotiza (DESHABILITADO, CORREO_NO_DISPONIBLE,
+ *           SIN_TARIFA). Nunca se cobra un precio supuesto: la tienda ofrece retiro.
  *         content:
  *           application/json:
  *             schema:

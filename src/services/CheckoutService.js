@@ -9,6 +9,7 @@ const { encolarParaClienta } = require("./mailsClienta");
 const { encolarParaDuena } = require("./mailsDuena");
 const { itemPublico } = require("./sets/itemsDelPedido");
 const { zonaCubreCp, normalizarCp } = require("./envios/zonaPorCp");
+const { exigirEnvioCoherente } = require("./envios/coherenciaEnvio");
 const { plazosTransferencia, cupoTransferencia } = require("../config/transferencia");
 const {
   normalizarVenta,
@@ -602,6 +603,8 @@ class CheckoutService {
       zonaEnvioId: envio ? entrega.zonaEnvioId : null,
       medioPago,
       incluirEfectivo: perfil.incluirEfectivo,
+      // Con «envio» por zona, sin zona el cotizador rechaza: nunca un envío gratis.
+      metodoEntrega: correo ? "envio" : entrega.metodo,
       ...(correo ? { correo: entrega.correo, envioPrecotizado } : {}),
     });
 
@@ -669,6 +672,12 @@ class CheckoutService {
     // de nuevo no la cambia. Si cambia una de las dos normalizaciones (por ejemplo,
     // la del email), hay que cambiar la otra igual: la huella guardada describe lo
     // que normalizó normalizarVenta.
+    const envioOrigen = correo ? "correo" : envio ? "zona" : null;
+    const zonaEnvioId = envio ? entrega.zonaEnvioId : null;
+    // Un envío tiene zona (origen zona) o Correo (sin zona, origen correo); un retiro o
+    // una entrega en mano, ninguno de los dos. Si no, es un error nuestro: no se guarda.
+    exigirEnvioCoherente({ metodoEntrega, zonaEnvioId, envioOrigen });
+
     const pedido = await tx.crearPedido({
       numero,
       canal: perfil.canal,
@@ -677,8 +686,8 @@ class CheckoutService {
       clienteTelefono: cliente.telefono.trim(),
       clienteDocumento: cliente.documento?.trim() || null,
       metodoEntrega,
-      zonaEnvioId: envio ? entrega.zonaEnvioId : null,
-      envioOrigen: correo ? "correo" : envio ? "zona" : null,
+      zonaEnvioId,
+      envioOrigen,
       envioTipo: correo ? entrega.correo.tipo : null,
       envioSucursal: correo && !correoADomicilio ? entrega.correo.sucursal : null,
       direccionCalle: d.calle?.trim() ?? null,
