@@ -35,10 +35,12 @@ const CATEGORIAS = [
  */
 const ZONAS = [
   {
-    nombre: "Río Cuarto y alrededores",
+    nombre: "Río Cuarto",
     costo: "0.00",
     demora: "Entrega en el día o al siguiente",
     orden: 1,
+    // La zona gratis llega solo a estos CP (migración 20261222000001, zonaPorCp.js).
+    cps: "5800",
   },
   { nombre: "Provincia de Córdoba", costo: "6500.00", demora: "2 a 4 días hábiles", orden: 2 },
   { nombre: "Resto del país", costo: "9800.00", demora: "3 a 7 días hábiles", orden: 3 },
@@ -368,6 +370,7 @@ module.exports = {
         demora_texto: z.demora,
         activa: true,
         orden: z.orden,
+        cps_permitidos: z.cps ?? null,
       }))
     );
   },

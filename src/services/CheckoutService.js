@@ -8,6 +8,7 @@ const { estaVencido } = require("./PedidoEstadoService");
 const { encolarParaClienta } = require("./mailsClienta");
 const { encolarParaDuena } = require("./mailsDuena");
 const { itemPublico } = require("./sets/itemsDelPedido");
+const { zonaCubreCp } = require("./envios/zonaPorCp");
 const { plazosTransferencia, cupoTransferencia } = require("../config/transferencia");
 const {
   normalizarVenta,
@@ -185,6 +186,7 @@ class FuenteQueRecuerda {
   constructor(tx) {
     this.tx = tx;
     this.leidas = new Map();
+    this.zona = null;
   }
 
   /**
@@ -209,12 +211,14 @@ class FuenteQueRecuerda {
   }
 
   /**
-   * @description Busca una zona de envío dentro de la transacción.
+   * @description Busca una zona de envío dentro de la transacción y se queda con
+   * ella, para controlar después que llegue al CP de la dirección (zonaPorCp).
    * @param {number} id - Id de la zona.
    * @returns {Promise<Object|null>} Zona, o null.
    */
-  buscarZonaEnvio(id) {
-    return this.tx.buscarZonaEnvio(id);
+  async buscarZonaEnvio(id) {
+    this.zona = await this.tx.buscarZonaEnvio(id);
+    return this.zona;
   }
 
   /**
@@ -551,6 +555,15 @@ class CheckoutService {
       medioPago,
       incluirEfectivo: perfil.incluirEfectivo,
     });
+
+    // La zona la elige la clienta y la dirección la escribe ella: la zona tiene que
+    // llegar a ese CP (D9, C1). Antes de mirar el total y de tocar el stock. Vale
+    // para la tienda y para las ventas del panel: es el núcleo que comparten.
+    if (envio && !zonaCubreCp(fuente.zona, entrega.direccion?.cp)) {
+      throw datosInvalidos({
+        "entrega.direccion.cp": "Esta zona de envío no llega a ese código postal",
+      });
+    }
 
     if (cotizacion.avisos.length > 0) {
       throw new Error("CARRITO_DESACTUALIZADO");

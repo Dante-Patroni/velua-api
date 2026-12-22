@@ -38,6 +38,13 @@ module.exports = (sequelize) => {
         allowNull: false,
         defaultValue: 0,
       },
+      // CP de 4 dígitos separados por comas. Con lista, la zona solo llega a esos CP;
+      // una zona gratis sin lista no llega a ninguno (services/envios/zonaPorCp.js).
+      cpsPermitidos: {
+        type: DataTypes.STRING(500),
+        allowNull: true,
+        field: "cps_permitidos",
+      },
     },
     {
       sequelize,
