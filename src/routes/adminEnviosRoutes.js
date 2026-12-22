@@ -3,7 +3,7 @@ const express = require("express");
 const db = require("../models");
 const SequelizeEnvioRepository = require("../repositories/sequelize/SequelizeEnvioRepository");
 const { CotizacionCorreoService } = require("../services/envios/CotizacionCorreoService");
-const { obtenerClienteMiCorreo } = require("../services/envios/clienteCompartido");
+const { obtenerClienteDelPanel } = require("../services/envios/clienteCompartido");
 const EnvioPanelController = require("../controllers/EnvioPanelController");
 const { proteger } = require("../middlewares/proteger");
 const { limitadorCotizacionEnvio } = require("../middlewares/rateLimitMiddleware");
@@ -15,7 +15,9 @@ const router = express.Router();
 const controller = new EnvioPanelController(
   new CotizacionCorreoService({
     repositorio: new SequelizeEnvioRepository(db),
-    cliente: obtenerClienteMiCorreo(),
+    // El cliente compartido, gastando del canal del panel (C3): el tope que llena la
+    // tienda no deja a la dueña sin cotizar.
+    cliente: obtenerClienteDelPanel(),
   })
 );
 
@@ -82,7 +84,8 @@ const controller = new EnvioPanelController(
  *                   description: >
  *                     Con disponible false: DESHABILITADO, PESO_INVALIDO, NO_ENTRA,
  *                     EXCEDE_LIMITES, SIN_TARIFA, CREDENCIAL_RECHAZADA, TIMEOUT, RED,
- *                     RESPUESTA_INVALIDA, ERROR_CORREO o HTTP_ y el código.
+ *                     RESPUESTA_INVALIDA, ERROR_CORREO, HTTP_ y el código, o
+ *                     TOPE_LLENO (se usó todo el tope de llamadas al Correo del minuto).
  *                 paquete:
  *                   type: object
  *                   nullable: true

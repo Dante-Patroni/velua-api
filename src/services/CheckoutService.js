@@ -8,7 +8,8 @@ const { estaVencido } = require("./PedidoEstadoService");
 const { encolarParaClienta } = require("./mailsClienta");
 const { encolarParaDuena } = require("./mailsDuena");
 const { itemPublico } = require("./sets/itemsDelPedido");
-const { zonaCubreCp } = require("./envios/zonaPorCp");
+const { zonaCubreCp, normalizarCp } = require("./envios/zonaPorCp");
+const { exigirEnvioCoherente } = require("./envios/coherenciaEnvio");
 const { plazosTransferencia, cupoTransferencia } = require("../config/transferencia");
 const {
   normalizarVenta,
@@ -152,7 +153,23 @@ const validarCoherencia = ({ entrega, medioPago, totalEsperado }) => {
     throw datosInvalidos({ medioPago: "Elegí cómo vas a pagar" });
   }
 
-  if (entrega?.metodo === "envio") {
+  if (entrega?.metodo === "correo") {
+    // La forma de `entrega.correo` y que no vengan zona ni CP o provincia en la
+    // dirección lo valida la ruta (validators/envioCorreo.js). Acá, lo que depende del
+    // tipo: a domicilio hace falta la dirección; a sucursal, no va.
+    const tipo = entrega.correo?.tipo;
+    if (tipo === "domicilio") {
+      const d = entrega.direccion ?? {};
+      const faltan = ["calle", "numero", "ciudad"].filter((c) => !String(d[c] ?? "").trim());
+      if (faltan.length > 0) {
+        throw datosInvalidos(
+          Object.fromEntries(faltan.map((c) => [`entrega.direccion.${c}`, "Falta este dato"]))
+        );
+      }
+    } else if (tipo !== "sucursal") {
+      throw datosInvalidos({ "entrega.correo.tipo": "Elegí domicilio o sucursal" });
+    }
+  } else if (entrega?.metodo === "envio") {
     const d = entrega.direccion ?? {};
     const faltan = ["calle", "numero", "ciudad", "provincia", "cp"].filter(
       (c) => !String(d[c] ?? "").trim()
@@ -250,6 +267,9 @@ class CheckoutService {
    *   (PagoWebhookService).
    * @param {Object} [dependencias.pedidoEstadoService] - Marca revisiones
    *   (PedidoEstadoService).
+   * @param {Object} [dependencias.cotizadorPrevio] - Cotizador con el repositorio común
+   *   (sin transacción) y el EnvioCorreoService: cotiza el envío por Correo **antes** de
+   *   abrir la transacción del pedido (C2). Sin él, el envío por Correo no está.
    */
   constructor(
     pedidoRepository,
@@ -257,7 +277,7 @@ class CheckoutService {
     ahora = () => new Date(),
     procesadorPagos = null,
     logger = console,
-    { pagoService = null, pedidoEstadoService = null } = {}
+    { pagoService = null, pedidoEstadoService = null, cotizadorPrevio = null } = {}
   ) {
     this.repositorio = pedidoRepository;
     this.config = config;
@@ -266,6 +286,7 @@ class CheckoutService {
     this.logger = logger;
     this.pagoService = pagoService;
     this.pedidoEstadoService = pedidoEstadoService;
+    this.cotizadorPrevio = cotizadorPrevio;
   }
 
   /**
@@ -311,6 +332,27 @@ class CheckoutService {
 
     const { cliente, medioPago } = entrada;
 
+    // Envío por Correo (diseno-e1-tienda-correo.md). Con el interruptor apagado, no
+    // está (D8). Encendido, se cotiza acá, **antes de abrir la transacción** (C2): si
+    // la llamada al Correo corriera adentro, las filas de las variantes quedarían
+    // bloqueadas hasta que el Correo conteste. Adentro solo se compara.
+    let envioPrecotizado = null;
+    if (entrada.entrega.metodo === "correo") {
+      if (this.config.envioCorreoTienda !== true || this.cotizadorPrevio === null) {
+        throw Object.assign(new Error("ENVIO_NO_DISPONIBLE"), {
+          details: { motivo: "DESHABILITADO" },
+        });
+      }
+      const previa = await this.cotizadorPrevio.cotizar({
+        items: entrada.items,
+        correo: entrada.entrega.correo,
+        medioPago,
+        canalEnvio: "checkout",
+        incluirPrecotizacion: true,
+      });
+      envioPrecotizado = previa.precotizacionEnvio;
+    }
+
     // Se espera la transacción y no se devuelve a secas: crearPedido tiene que
     // seguir siendo async para que los errores de validarCoherencia lleguen como
     // promesa rechazada.
@@ -325,6 +367,7 @@ class CheckoutService {
       return this.#crearEnTransaccion(tx, entrada, PERFIL_TIENDA, {
         userAgent: guardarNavegador ? sanearUserAgent(userAgent) : null,
         ...consentimiento,
+        envioPrecotizado,
       });
     });
 
@@ -526,6 +569,8 @@ class CheckoutService {
    * @param {string|null} [delPedido.userAgent=null] - Navegador ya saneado (solo la tienda).
    * @param {boolean} [delPedido.consentimientoMeta=false] - Consentimiento ya resuelto (solo la tienda).
    * @param {string|null} [delPedido.consentimientoMetaVersion=null] - Versión aceptada.
+   * @param {Object|null} [delPedido.envioPrecotizado=null] - El envío por Correo
+   *   cotizado antes de la transacción (solo la tienda, con `metodo: "correo"`).
    * @returns {Promise<Object>} Id, número, estado de pago, medio, total y vencimiento.
    * @throws {Error} CARRITO_DESACTUALIZADO, TOTAL_CAMBIO, CARRITO_SIN_ITEMS_VALIDOS,
    *   ZONA_INVALIDA, STOCK_INSUFICIENTE, CLAVE_VENTA_DUPLICADA
@@ -543,17 +588,24 @@ class CheckoutService {
       userAgent = null,
       consentimientoMeta = false,
       consentimientoMetaVersion = null,
+      envioPrecotizado = null,
     } = {}
   ) {
     const { items, cliente, entrega, medioPago, totalEsperado, notas } = entrada;
     const envio = entrega.metodo === "envio";
+    const correo = entrega.metodo === "correo";
     const fuente = new FuenteQueRecuerda(tx);
-    const cotizador = new Cotizador(fuente, this.config);
+    // Sin `envioCorreo`: este cotizador no puede llamar al Correo con las filas
+    // bloqueadas (C2). Con envío por Correo, usa la precotización o rechaza.
+    const cotizador = new Cotizador(fuente, { ...this.config, envioCorreo: null });
     const cotizacion = await cotizador.cotizar({
       items,
       zonaEnvioId: envio ? entrega.zonaEnvioId : null,
       medioPago,
       incluirEfectivo: perfil.incluirEfectivo,
+      // Con «envio» por zona, sin zona el cotizador rechaza: nunca un envío gratis.
+      metodoEntrega: correo ? "envio" : entrega.metodo,
+      ...(correo ? { correo: entrega.correo, envioPrecotizado } : {}),
     });
 
     // La zona la elige la clienta y la dirección la escribe ella: la zona tiene que
@@ -596,13 +648,36 @@ class CheckoutService {
     // La tienda siempre trae email (lo exige su ruta); una venta del panel puede no tenerlo.
     const email = cliente.email ? cliente.email.trim().toLowerCase() : null;
     const t = cotizacion.totales;
-    const d = envio ? entrega.direccion : {};
+    // A domicilio por Correo, la dirección es la de la clienta, con la provincia (letra
+    // del Correo) y el CP que se cotizaron. A sucursal no hay dirección: queda la
+    // provincia, el CP de la sucursal (el que se cotizó) y su código.
+    const correoADomicilio = correo && entrega.correo.tipo === "domicilio";
+    let d = {};
+    if (envio) d = entrega.direccion;
+    if (correoADomicilio) {
+      d = { ...entrega.direccion, provincia: entrega.correo.provincia, cp: entrega.correo.cp };
+    }
+    if (correo && !correoADomicilio) {
+      d = {
+        provincia: entrega.correo.provincia,
+        cp: normalizarCp(envioPrecotizado?.cpDestino) ?? undefined,
+      };
+    }
+    // En la base, el envío por Correo es un envío más (`metodo_entrega` no cambia) y
+    // `envio_origen` dice cómo se cotizó (D5).
+    const metodoEntrega = correo ? "envio" : entrega.metodo;
 
     // El núcleo limpia los textos porque la tienda le pasa los datos tal como
     // llegan. La venta del panel ya viene normalizada (normalizarVenta), y limpiarla
     // de nuevo no la cambia. Si cambia una de las dos normalizaciones (por ejemplo,
     // la del email), hay que cambiar la otra igual: la huella guardada describe lo
     // que normalizó normalizarVenta.
+    const envioOrigen = correo ? "correo" : envio ? "zona" : null;
+    const zonaEnvioId = envio ? entrega.zonaEnvioId : null;
+    // Un envío tiene zona (origen zona) o Correo (sin zona, origen correo); un retiro o
+    // una entrega en mano, ninguno de los dos. Si no, es un error nuestro: no se guarda.
+    exigirEnvioCoherente({ metodoEntrega, zonaEnvioId, envioOrigen });
+
     const pedido = await tx.crearPedido({
       numero,
       canal: perfil.canal,
@@ -610,8 +685,11 @@ class CheckoutService {
       clienteEmail: email,
       clienteTelefono: cliente.telefono.trim(),
       clienteDocumento: cliente.documento?.trim() || null,
-      metodoEntrega: entrega.metodo,
-      zonaEnvioId: envio ? entrega.zonaEnvioId : null,
+      metodoEntrega,
+      zonaEnvioId,
+      envioOrigen,
+      envioTipo: correo ? entrega.correo.tipo : null,
+      envioSucursal: correo && !correoADomicilio ? entrega.correo.sucursal : null,
       direccionCalle: d.calle?.trim() ?? null,
       direccionNumero: d.numero?.trim() ?? null,
       direccionExtra: d.extra?.trim() || null,
@@ -684,7 +762,7 @@ class CheckoutService {
         medioPago,
         estadoPago,
         expiraEn: expiraEn ? expiraEn.toISOString() : null,
-        metodoEntrega: entrega.metodo,
+        metodoEntrega,
         envio: cotizacion.envio,
         items: cotizacion.items.map((i) => ({
           producto: i.productoNombre,

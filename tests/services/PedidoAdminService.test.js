@@ -235,6 +235,7 @@ describe("PedidoAdminService.detalle", () => {
     expect(r.entrega).toEqual({
       metodo: "envio",
       zona: "Río Cuarto",
+      correo: null,
       direccion: {
         calle: "Av. Colón",
         numero: "1250",
@@ -272,7 +273,51 @@ describe("PedidoAdminService.detalle", () => {
 
     const r = await servicio(repositorio).detalle(7);
 
-    expect(r.entrega).toEqual({ metodo: "retiro", zona: null, direccion: null, seguimiento: null });
+    expect(r.entrega).toEqual({
+      metodo: "retiro",
+      zona: null,
+      correo: null,
+      direccion: null,
+      seguimiento: null,
+    });
+  });
+
+  it("un envío por Correo a sucursal trae el tipo y el código de la sucursal (D5)", async () => {
+    const repositorio = crearRepositorio();
+    repositorio.buscarParaPanel.mockResolvedValue({
+      ...PEDIDO,
+      metodoEntrega: "envio",
+      zonaEnvioId: null,
+      zonaEnvio: null,
+      envioOrigen: "correo",
+      envioTipo: "sucursal",
+      envioSucursal: "B0123",
+      direccionCalle: null,
+      direccionNumero: null,
+      direccionExtra: null,
+      direccionCiudad: null,
+      direccionProvincia: "B",
+      direccionCp: "1900",
+    });
+
+    const r = await servicio(repositorio).detalle(7);
+
+    expect(r.entrega.zona).toBeNull();
+    expect(r.entrega.correo).toEqual({ tipo: "sucursal", sucursal: "B0123" });
+    expect(r.entrega.direccion).toMatchObject({ calle: null, provincia: "B", cp: "1900" });
+  });
+
+  it("un envío por zona no trae datos del Correo aunque la fila tenga basura", async () => {
+    const repositorio = crearRepositorio();
+    repositorio.buscarParaPanel.mockResolvedValue({
+      ...PEDIDO,
+      envioOrigen: "zona",
+      envioTipo: "x",
+    });
+
+    const r = await servicio(repositorio).detalle(7);
+
+    expect(r.entrega.correo).toBeNull();
   });
 
   it("no expone datos internos del procesador de pagos", async () => {

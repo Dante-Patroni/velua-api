@@ -9,6 +9,10 @@ const { manejarErroresValidacion } = require("../middlewares/validacion");
 const { cacheRevalidable } = require("../middlewares/cacheRevalidable");
 const { configTransferencia } = require("../config/transferencia");
 const { procesadorPagos } = require("../pagos/procesadorCompartido");
+const { obtenerEnvioCorreoService } = require("../services/envios/clienteCompartido");
+const { configEnvioTienda } = require("../config/envioTienda");
+const { reglasCorreoEnCotizar } = require("../validators/envioCorreo");
+const { limitadorEnvioCorreo } = require("../middlewares/rateLimitMiddleware");
 
 const router = express.Router();
 
@@ -22,6 +26,9 @@ const controller = new CotizacionController(
       mercadopago: procesadorPagos.configurado === true,
       transferencia: configTransferencia.habilitada === true,
     },
+    // Envío por Correo (diseno-e1-tienda-correo.md): solo con el interruptor encendido
+    // (D8). Apagado, un carrito con `correo` responde ENVIO_NO_DISPONIBLE.
+    envioCorreo: configEnvioTienda.encendido ? obtenerEnvioCorreoService() : null,
   })
 );
 
@@ -42,6 +49,7 @@ const validarCotizacion = [
     .optional({ values: "null" })
     .isIn(["transferencia", "mercadopago"])
     .withMessage("Medio de pago no reconocido"),
+  ...reglasCorreoEnCotizar(),
   manejarErroresValidacion,
 ];
 
@@ -94,15 +102,37 @@ const validarCotizacion = [
  *             example:
  *               error: CARRITO_SIN_ITEMS_VALIDOS
  *       429:
- *         description: Demasiadas peticiones
+ *         description: >
+ *           Demasiadas peticiones. Con `correo`, además, 20 cada 5 minutos por IP
+ *           (compartido con POST /pedidos con envío por Correo y con las sucursales).
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/Error'
  *             example:
  *               error: LIMITE_SUPERADO
+ *       422:
+ *         description: >
+ *           ENVIO_NO_DISPONIBLE por algo del pedido: `details.motivo` PESO_INVALIDO,
+ *           NO_ENTRA, EXCEDE_LIMITES o SUCURSAL_INVALIDA.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       503:
+ *         description: >
+ *           ENVIO_NO_DISPONIBLE: con `correo`, si el envío por Correo está apagado en
+ *           la tienda o el Correo no cotiza (DESHABILITADO, CORREO_NO_DISPONIBLE,
+ *           SIN_TARIFA). Nunca se cobra un precio supuesto: la tienda ofrece retiro.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *             example:
+ *               error: ENVIO_NO_DISPONIBLE
+ *               details: { motivo: CORREO_NO_DISPONIBLE }
  */
-router.post("/cotizar", validarCotizacion, controller.cotizar);
+router.post("/cotizar", limitadorEnvioCorreo, validarCotizacion, controller.cotizar);
 
 /**
  * @openapi
