@@ -1,6 +1,7 @@
 const { aCentavos, aImporte, porcentajeDe, redondearAlPeso } = require("../utils/dinero");
 const { estadoVenta, hoyEnArgentina } = require("./estadoVenta");
 const { normalizarElecciones, claveDeLinea } = require("./sets/elecciones");
+const { calcularPaquete } = require("./envios/paquete");
 
 /** Unidades máximas por variante en un mismo pedido. */
 const TOPE_POR_VARIANTE = 10;
@@ -63,6 +64,24 @@ const datosInvalidos = (details) => {
   error.details = details;
   return error;
 };
+
+/**
+ * @description Error de envío por Correo no disponible, con el motivo (código propio).
+ * @param {string} motivo - Por qué.
+ * @returns {Error} ENVIO_NO_DISPONIBLE con `details.motivo`.
+ */
+const envioNoDisponible = (motivo) =>
+  Object.assign(new Error("ENVIO_NO_DISPONIBLE"), { details: { motivo } });
+
+/**
+ * @description Compara dos paquetes: la misma caja y las mismas medidas y peso.
+ * @param {*} a - Paquete de la precotización.
+ * @param {{caja: string, dimensiones: Object}} b - Paquete armado con las filas bloqueadas.
+ * @returns {boolean} true si son el mismo.
+ */
+const mismoPaquete = (a, b) =>
+  a?.caja === b.caja &&
+  ["alto", "ancho", "largo", "peso"].every((c) => a?.dimensiones?.[c] === b.dimensiones[c]);
 
 /**
  * @description Verifica la forma del carrito antes de tocar la base, y lo devuelve
@@ -143,6 +162,10 @@ class Cotizador {
    *   se informa como no disponible (falla cerrado).
    * @param {Function} [config.hoy] - Devuelve la fecha de hoy "AAAA-MM-DD" en la
    *   zona del negocio. Se inyecta en los tests; por defecto, la de Argentina.
+   * @param {{cotizar: Function}|null} [config.envioCorreo] - EnvioCorreoService, para
+   *   cotizar el envío por Correo en vivo. **Solo fuera de la transacción del checkout**
+   *   (C2): el cotizador de adentro no lo recibe, así que no puede llamar al Correo con
+   *   las filas bloqueadas.
    */
   constructor(cotizacionRepository, config = {}) {
     this.repositorio = cotizacionRepository;
@@ -158,6 +181,7 @@ class Cotizador {
       )
     );
     this.hoy = typeof config.hoy === "function" ? config.hoy : hoyEnArgentina;
+    this.envioCorreo = config.envioCorreo ?? null;
   }
 
   /**
@@ -186,11 +210,23 @@ class Cotizador {
    *   información operativa interna (el motivo real y el nombre); solo la piden
    *   servicios del panel, fijo en el código y nunca desde la request
    *   (detalleInternoSoloPanel.test.js).
+   * @param {Object} [pedido.correo] - Envío por Correo (diseno-e1-tienda-correo.md):
+   *   `{ tipo, provincia, cp }` a domicilio o `{ tipo, provincia, sucursal }` a sucursal,
+   *   ya validado en forma por la ruta. No va con `zonaEnvioId`.
+   * @param {string} [pedido.canalEnvio] - Canal del tope de llamadas al Correo (C3):
+   *   `tienda` o `checkout`. Lo fija el código que llama, nunca la request.
+   * @param {Object} [pedido.envioPrecotizado] - Dentro de la transacción del checkout:
+   *   la cotización del envío que se hizo antes de abrirla (C2). Se usa su precio solo
+   *   si el paquete y el destino son los mismos; si no, TOTAL_CAMBIO.
+   * @param {boolean} [pedido.incluirPrecotizacion=false] - Solo el checkout lo pide,
+   *   fijo en el código: agrega `precotizacionEnvio` a la respuesta, para pasarlo a la
+   *   transacción. La ruta pública nunca lo pide.
    * @returns {Promise<Object>} Ítems cotizados, avisos, totales del medio elegido y,
    *   en `mediosPago`, si cada medio está disponible y su total. El total de cada
    *   medio lo calcula acá, con su descuento y su envío: el envío gratis depende del
    *   monto ya descontado, así que la diferencia entre medios no es solo el descuento.
-   * @throws {Error} DATOS_INVALIDOS, CARRITO_SIN_ITEMS_VALIDOS, ZONA_INVALIDA, DATOS_DE_VENTA_INCOMPLETOS
+   * @throws {Error} DATOS_INVALIDOS, CARRITO_SIN_ITEMS_VALIDOS, ZONA_INVALIDA,
+   *   DATOS_DE_VENTA_INCOMPLETOS, ENVIO_NO_DISPONIBLE (con `details.motivo`), TOTAL_CAMBIO
    */
   async cotizar({
     items,
@@ -198,7 +234,15 @@ class Cotizador {
     medioPago,
     incluirEfectivo = false,
     detalleInterno = false,
+    correo,
+    canalEnvio,
+    envioPrecotizado,
+    incluirPrecotizacion = false,
   }) {
+    const conCorreo = correo !== undefined && correo !== null;
+    if (conCorreo && zonaEnvioId !== undefined && zonaEnvioId !== null) {
+      throw datosInvalidos({ zonaEnvioId: "Con envío por Correo no va zona" });
+    }
     const medios = incluirEfectivo === true ? [...MEDIOS_PAGO, ...MEDIOS_SOLO_PANEL] : MEDIOS_PAGO;
 
     const normalizados = validarForma(items);
@@ -264,8 +308,22 @@ class Cotizador {
       : 0;
     const conDescuentos = base - ajustePago;
 
-    const zona = await this.#buscarZona(zonaEnvioId);
-    const envio = this.#calcularEnvio(zona, conDescuentos);
+    // Envío por Correo: después de las líneas (el paquete sale de lo que se vende) y
+    // antes del total. Sin precio del Correo no hay total: ENVIO_NO_DISPONIBLE (D2).
+    const correoCotizado = conCorreo
+      ? await this.#cotizarCorreo(lineas, porId, correo, { canalEnvio, envioPrecotizado })
+      : null;
+    const zona = conCorreo ? null : await this.#buscarZona(zonaEnvioId);
+    /**
+     * @description El envío para un monto ya descontado: por Correo o por zona.
+     * @param {number} monto - Monto después de los descuentos, en centavos.
+     * @returns {{costoCentavos: number, detalle: Object}} Costo y detalle.
+     */
+    const calcularEnvio = (monto) =>
+      correoCotizado
+        ? this.#calcularEnvioCorreo(correoCotizado, monto)
+        : this.#calcularEnvio(zona, monto);
+    const envio = calcularEnvio(conDescuentos);
 
     const total = redondearAlPeso(conDescuentos + envio.costoCentavos);
 
@@ -274,7 +332,7 @@ class Cotizador {
       medios.map((medio) => {
         if (!this.mediosDisponibles[medio]) return [medio, { disponible: false, total: null }];
         const conDescuentoDelMedio = base - this.#ajustePorMedioDePago(baseDelMedio, medio);
-        const envioDelMedio = this.#calcularEnvio(zona, conDescuentoDelMedio);
+        const envioDelMedio = calcularEnvio(conDescuentoDelMedio);
         const totalDelMedio = redondearAlPeso(conDescuentoDelMedio + envioDelMedio.costoCentavos);
         return [medio, { disponible: true, total: aImporte(totalDelMedio) }];
       })
@@ -303,6 +361,9 @@ class Cotizador {
       },
       envio: envio.detalle,
       mediosPago,
+      ...(incluirPrecotizacion === true && correoCotizado
+        ? { precotizacionEnvio: correoCotizado }
+        : {}),
     };
   }
 
@@ -648,6 +709,98 @@ class Cotizador {
     }[medioPago];
     if (!(porcentaje > 0)) return 0;
     return porcentajeDe(baseCentavos, porcentaje);
+  }
+
+  /**
+   * @description Cotiza el envío por Correo de las líneas ya resueltas.
+   *
+   * El paquete sale del peso y de `esSet` de la base (`calcularPaquete`): un set va
+   * en la caja grande con el peso que la dueña cargó del set armado. Sin peso, o si
+   * no entra en una caja, no hay envío por Correo (nunca un peso supuesto).
+   *
+   * Dentro de la transacción (con `envioPrecotizado`) **no llama al Correo** (C2):
+   * rearma el paquete con las filas bloqueadas y, si coincide con el de la
+   * precotización y el destino es el mismo, usa ese precio. Si cambió algo (otro
+   * peso, otra cantidad), TOTAL_CAMBIO: la clienta vuelve a cotizar.
+   *
+   * @param {Array<Object>} lineas - Líneas válidas del carrito.
+   * @param {Map<number, Object>} porId - Variantes leídas, por id.
+   * @param {Object} correo - Lo que eligió la clienta.
+   * @param {Object} opciones - Opciones.
+   * @param {string} [opciones.canalEnvio] - Canal del tope de llamadas al Correo.
+   * @param {Object} [opciones.envioPrecotizado] - Precotización (solo en la transacción).
+   * @returns {Promise<Object>} `{ tipo, provincia, cp, sucursal, cpDestino, paquete,
+   *   precioCentavos, demoraMinDias, demoraMaxDias }`.
+   * @throws {Error} ENVIO_NO_DISPONIBLE con `details.motivo`; DATOS_INVALIDOS si la
+   *   sucursal no está en la lista de su provincia; TOTAL_CAMBIO.
+   */
+  async #cotizarCorreo(lineas, porId, correo, { canalEnvio, envioPrecotizado }) {
+    const resultado = calcularPaquete(
+      lineas.map((l) => ({
+        cantidad: l.cantidad,
+        pesoGramos: porId.get(l.varianteId)?.pesoGramos,
+        esSet: porId.get(l.varianteId)?.esSet,
+      }))
+    );
+    if (resultado.aConfirmar) throw envioNoDisponible(resultado.motivo);
+    const paquete = { caja: resultado.caja, dimensiones: resultado.dimensiones };
+
+    const destino = {
+      tipo: correo.tipo,
+      provincia: correo.provincia,
+      cp: correo.tipo === "domicilio" ? correo.cp : null,
+      sucursal: correo.tipo === "sucursal" ? correo.sucursal : null,
+    };
+
+    if (envioPrecotizado !== undefined && envioPrecotizado !== null) {
+      const mismo =
+        mismoPaquete(envioPrecotizado.paquete, paquete) &&
+        ["tipo", "provincia", "cp", "sucursal"].every((c) => envioPrecotizado[c] === destino[c]);
+      if (!mismo) throw new Error("TOTAL_CAMBIO");
+      return envioPrecotizado;
+    }
+
+    if (this.envioCorreo === null) throw envioNoDisponible("DESHABILITADO");
+    const tarifa = await this.envioCorreo.cotizar({ paquete, correo: destino, canal: canalEnvio });
+    if (!tarifa.ok) {
+      if (tarifa.motivo === "SUCURSAL_INVALIDA") {
+        throw datosInvalidos({ "correo.sucursal": "Esa sucursal no está disponible" });
+      }
+      throw envioNoDisponible(tarifa.motivo);
+    }
+    return Object.freeze({
+      ...destino,
+      cpDestino: tarifa.cpDestino,
+      paquete,
+      precioCentavos: tarifa.precioCentavos,
+      demoraMinDias: tarifa.demoraMinDias,
+      demoraMaxDias: tarifa.demoraMaxDias,
+    });
+  }
+
+  /**
+   * @description Costo y detalle del envío por Correo. El envío gratis se decide igual
+   * que con las zonas, sobre lo que efectivamente se paga (D6).
+   * @param {Object} cotizado - Lo que devolvió `#cotizarCorreo`.
+   * @param {number} montoCentavos - Monto después de los descuentos.
+   * @returns {{costoCentavos: number, detalle: Object}} Costo y detalle.
+   */
+  #calcularEnvioCorreo(cotizado, montoCentavos) {
+    const umbral = this.umbralEnvioGratis === null ? null : aCentavos(this.umbralEnvioGratis);
+    const gratis = umbral !== null && montoCentavos >= umbral;
+    return {
+      costoCentavos: gratis ? 0 : cotizado.precioCentavos,
+      detalle: {
+        modo: "correo",
+        tipo: cotizado.tipo,
+        provincia: cotizado.provincia,
+        cp: cotizado.cp,
+        sucursal: cotizado.sucursal,
+        demoraMinDias: cotizado.demoraMinDias,
+        demoraMaxDias: cotizado.demoraMaxDias,
+        gratis,
+      },
+    };
   }
 
   /**

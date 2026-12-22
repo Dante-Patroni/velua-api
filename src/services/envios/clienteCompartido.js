@@ -1,5 +1,7 @@
 const { leerConfigCorreo } = require("../../config/correo");
 const { ClienteMiCorreo } = require("./clienteMiCorreo");
+const { PresupuestoCorreo } = require("./presupuestoCorreo");
+const { EnvioCorreoService } = require("./EnvioCorreoService");
 
 /**
  * Un solo cliente de MiCorreo para toda la API: el token y el corte por credencial
@@ -12,6 +14,8 @@ const { ClienteMiCorreo } = require("./clienteMiCorreo");
  */
 
 let cliente = null;
+let presupuesto = null;
+let envioCorreo = null;
 
 /**
  * @description Aviso de una sola línea en el log de Railway cuando el cliente corta por
@@ -42,4 +46,60 @@ const obtenerClienteMiCorreo = (env = process.env) => {
   return cliente;
 };
 
-module.exports = { obtenerClienteMiCorreo, avisarCorte };
+/**
+ * @description El tope de llamadas al Correo, repartido por canal, el mismo para toda
+ * la API (presupuestoCorreo.js, condición C3).
+ * @returns {PresupuestoCorreo} El presupuesto.
+ */
+const obtenerPresupuestoCorreo = () => {
+  if (presupuesto === null) presupuesto = new PresupuestoCorreo();
+  return presupuesto;
+};
+
+/**
+ * @description El servicio de envío por Correo de la tienda, con su caché, el mismo
+ * para `/cotizar`, `POST /pedidos` y las sucursales: así la recotización del checkout
+ * encuentra lo que cotizó el carrito.
+ * @param {Object} [env] - Variables de entorno (para probar).
+ * @returns {EnvioCorreoService} El servicio.
+ */
+const obtenerEnvioCorreoService = (env = process.env) => {
+  if (envioCorreo === null) {
+    envioCorreo = new EnvioCorreoService({
+      cliente: obtenerClienteMiCorreo(env),
+      presupuesto: obtenerPresupuestoCorreo(),
+    });
+  }
+  return envioCorreo;
+};
+
+/**
+ * @description El cliente para la cotización del panel (E1a-1): el mismo cliente
+ * compartido, pero cada llamada gasta del canal `panel` del presupuesto. Con el tope
+ * del panel lleno, responde como un error del Correo y el panel dice «no se pudo
+ * cotizar» (nunca un precio supuesto).
+ * @param {Object} [env] - Variables de entorno (para probar).
+ * @returns {{cotizar: Function}} El cliente del panel.
+ */
+const obtenerClienteDelPanel = (env = process.env) => {
+  const compartido = obtenerClienteMiCorreo(env);
+  return {
+    /**
+     * @description Cotiza si el canal del panel tiene lugar en el tope.
+     * @param {Object} pedido - Lo mismo que ClienteMiCorreo.cotizar.
+     * @returns {Promise<Object>} El resultado del cliente, o TOPE_LLENO.
+     */
+    cotizar: (pedido) =>
+      obtenerPresupuestoCorreo().tomar("panel")
+        ? compartido.cotizar(pedido)
+        : Promise.resolve({ ok: false, codigo: "TOPE_LLENO" }),
+  };
+};
+
+module.exports = {
+  obtenerClienteMiCorreo,
+  obtenerPresupuestoCorreo,
+  obtenerEnvioCorreoService,
+  obtenerClienteDelPanel,
+  avisarCorte,
+};

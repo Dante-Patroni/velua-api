@@ -44,6 +44,32 @@ describe("clienteCompartido", () => {
     expect(linea).not.toMatch(/clave-inventada|usuario-inventado/);
   });
 
+  it("el servicio de envío y el presupuesto también son uno solo (la caché y el tope se comparten)", () => {
+    const m = require("../../../src/services/envios/clienteCompartido");
+
+    expect(m.obtenerEnvioCorreoService({})).toBe(m.obtenerEnvioCorreoService({}));
+    expect(m.obtenerPresupuestoCorreo()).toBe(m.obtenerPresupuestoCorreo());
+    expect(m.obtenerEnvioCorreoService({}).presupuesto).toBe(m.obtenerPresupuestoCorreo());
+    expect(m.obtenerEnvioCorreoService({}).cliente).toBe(m.obtenerClienteMiCorreo({}));
+  });
+
+  it("el cliente del panel gasta del canal panel, y con el tope lleno no llama (C3)", async () => {
+    const m = require("../../../src/services/envios/clienteCompartido");
+    const cotizar = jest.spyOn(m.obtenerClienteMiCorreo({}), "cotizar");
+    const tomar = jest.spyOn(m.obtenerPresupuestoCorreo(), "tomar").mockReturnValueOnce(false);
+    const pedido = { cpDestino: "5800", paquete: { alto: 9, ancho: 20, largo: 20, peso: 1000 } };
+
+    expect(await m.obtenerClienteDelPanel({}).cotizar(pedido)).toEqual({
+      ok: false,
+      codigo: "TOPE_LLENO",
+    });
+    expect(cotizar).not.toHaveBeenCalled();
+    expect(tomar).toHaveBeenLastCalledWith("panel");
+
+    await m.obtenerClienteDelPanel({}).cotizar(pedido);
+    expect(cotizar).toHaveBeenCalledWith(pedido);
+  });
+
   it("el aviso del corte es una línea con el código y la hora, sin la credencial", () => {
     const { avisarCorte } = require("../../../src/services/envios/clienteCompartido");
 

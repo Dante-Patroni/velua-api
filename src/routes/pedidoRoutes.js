@@ -4,7 +4,11 @@ const { body } = require("express-validator");
 const db = require("../models");
 const SequelizePedidoRepository = require("../repositories/sequelize/SequelizePedidoRepository");
 const { CheckoutService } = require("../services/CheckoutService");
-const { TOPE_ITEMS } = require("../services/cotizador");
+const { Cotizador, TOPE_ITEMS } = require("../services/cotizador");
+const SequelizeCotizacionRepository = require("../repositories/sequelize/SequelizeCotizacionRepository");
+const { obtenerEnvioCorreoService } = require("../services/envios/clienteCompartido");
+const { configEnvioTienda } = require("../config/envioTienda");
+const { reglasCorreoEnPedido } = require("../validators/envioCorreo");
 const PedidoController = require("../controllers/PedidoController");
 const { manejarErroresValidacion } = require("../middlewares/validacion");
 const { configTransferencia, cupoTransferencia } = require("../config/transferencia");
@@ -12,6 +16,7 @@ const {
   limitadorPedidos,
   limitadorAvisos,
   limitadorConsultaPedidos,
+  limitadorEnvioCorreo,
 } = require("../middlewares/rateLimitMiddleware");
 const { procesadorPagos } = require("../pagos/procesadorCompartido");
 const { configMeta } = require("../config/meta");
@@ -20,17 +25,23 @@ const { PagoWebhookService } = require("../services/PagoWebhookService");
 const pedidoRepository = new SequelizePedidoRepository(db);
 const pedidoEstadoService = new PedidoEstadoService(pedidoRepository);
 
+const configComercial = {
+  umbralEnvioGratis: process.env.ENVIO_GRATIS_DESDE || null,
+  descuentoTransferencia: configTransferencia.descuento,
+};
+
 const controller = new PedidoController(
   new CheckoutService(
     pedidoRepository,
     {
-      umbralEnvioGratis: process.env.ENVIO_GRATIS_DESDE || null,
-      descuentoTransferencia: configTransferencia.descuento,
+      ...configComercial,
       transferenciaHabilitada: configTransferencia.habilitada,
       transferenciaPendientesMax: cupoTransferencia.maximo,
       datosTransferencia: configTransferencia.datos,
       // Con la compra para Meta encendida, el pedido guarda el navegador (C13).
       guardarUserAgent: configMeta.habilitado,
+      // Envío por Correo en la tienda (diseno-e1-tienda-correo.md, D8): apagado por defecto.
+      envioCorreoTienda: configEnvioTienda.encendido,
     },
     undefined,
     procesadorPagos,
@@ -44,6 +55,14 @@ const controller = new PedidoController(
         pedidoEstadoService,
       }),
       pedidoEstadoService,
+      // Cotiza el envío por Correo antes de abrir la transacción del pedido (C2), con
+      // la misma configuración comercial y el servicio compartido (caché y tope).
+      cotizadorPrevio: configEnvioTienda.encendido
+        ? new Cotizador(new SequelizeCotizacionRepository(db), {
+            ...configComercial,
+            envioCorreo: obtenerEnvioCorreoService(),
+          })
+        : null,
     }
   )
 );
@@ -91,7 +110,10 @@ const validarPedido = [
     .withMessage("Escribí un teléfono de contacto"),
   textoOpcional("cliente.documento", 20),
 
-  body("entrega.metodo").isIn(["envio", "retiro"]).withMessage("Elegí envío o retiro"),
+  body("entrega.metodo")
+    .isIn(["envio", "retiro", "correo"])
+    .withMessage("Elegí envío, retiro o envío por Correo"),
+  ...reglasCorreoEnPedido(),
   body("entrega.zonaEnvioId")
     .optional({ values: "null" })
     .isInt({ min: 1 })
@@ -186,8 +208,10 @@ const validarPedido = [
  *           configurado. MEDIO_PAGO_NO_DISPONIBLE: se eligió transferencia y
  *           no hay datos bancarios válidos, o ya hay en la tienda el máximo de
  *           pedidos por transferencia sin pagar (TRANSFERENCIA_PENDIENTES_MAX, 3
- *           por defecto; no dice cuántos). En los dos casos no se crea el
- *           pedido ni se aparta stock; el frontend ofrece el otro medio.
+ *           por defecto; no dice cuántos). ENVIO_NO_DISPONIBLE: con envío por
+ *           Correo, si está apagado o no se pudo cotizar (`details.motivo`; el
+ *           frontend ofrece retiro). En todos los casos no se crea el pedido ni se
+ *           aparta stock; con un medio de pago, el frontend ofrece el otro.
  *         content:
  *           application/json:
  *             schema:
@@ -203,7 +227,7 @@ const validarPedido = [
  *             example:
  *               error: LIMITE_SUPERADO
  */
-router.post("/pedidos", limitadorPedidos, validarPedido, controller.crear);
+router.post("/pedidos", limitadorPedidos, limitadorEnvioCorreo, validarPedido, controller.crear);
 
 /**
  * @openapi

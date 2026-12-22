@@ -872,6 +872,37 @@ module.exports = {
           demora: { type: "string", nullable: true, example: "2 a 4 días hábiles" },
         },
       },
+      EnvioCorreoEntrada: {
+        type: "object",
+        description:
+          "Envío por Correo (diseno-e1-tienda-correo.md). Claves exactas: a domicilio, tipo, provincia y cp; a sucursal, tipo, provincia y sucursal. Nunca un costo: el precio lo pide el servidor al Correo. Con el envío por Correo apagado, o si no se puede cotizar, 503 ENVIO_NO_DISPONIBLE con details.motivo (DESHABILITADO, CORREO_NO_DISPONIBLE, SIN_TARIFA, PESO_INVALIDO, NO_ENTRA, EXCEDE_LIMITES).",
+        required: ["tipo", "provincia"],
+        properties: {
+          tipo: { type: "string", enum: ["domicilio", "sucursal"] },
+          provincia: {
+            type: "string",
+            enum: [..."ABCDEFGHJKLMNPQRSTUVWXYZ"],
+            description: "Código de provincia del Correo (A Salta … Z Santa Cruz).",
+          },
+          cp: { type: "string", pattern: "^\\d{4}$", description: "Solo a domicilio.", example: "5000" },
+          sucursal: {
+            type: "string",
+            pattern: "^[A-Z0-9]{1,10}$",
+            description: "Solo a sucursal: un código de GET /envios/sucursales.",
+          },
+        },
+      },
+      SucursalCorreo: {
+        type: "object",
+        required: ["codigo", "nombre", "calle", "numero", "localidad"],
+        properties: {
+          codigo: { type: "string", example: "X0123" },
+          nombre: { type: "string" },
+          calle: { type: "string" },
+          numero: { type: "string", nullable: true },
+          localidad: { type: "string" },
+        },
+      },
       CotizacionEntrada: {
         type: "object",
         required: ["items"],
@@ -896,6 +927,7 @@ module.exports = {
             nullable: true,
             description: "Sin zona, se cotiza como retiro en persona y el envio es cero.",
           },
+          correo: { $ref: "#/components/schemas/EnvioCorreoEntrada" },
           medioPago: {
             type: "string",
             nullable: true,
@@ -1023,8 +1055,18 @@ module.exports = {
         type: "object",
         required: ["modo"],
         properties: {
-          modo: { type: "string", enum: ["retiro", "envio"] },
+          modo: {
+            type: "string",
+            enum: ["retiro", "envio", "correo"],
+            description: "correo: envío por Correo (tipo, provincia, cp o sucursal y demora en días).",
+          },
           zonaId: { type: "integer", nullable: true },
+          tipo: { type: "string", enum: ["domicilio", "sucursal"], description: "Solo con modo correo." },
+          provincia: { type: "string", description: "Solo con modo correo: la letra del Correo." },
+          cp: { type: "string", nullable: true, description: "Solo con modo correo, a domicilio." },
+          sucursal: { type: "string", nullable: true, description: "Solo con modo correo, a sucursal." },
+          demoraMinDias: { type: "integer", description: "Solo con modo correo." },
+          demoraMaxDias: { type: "integer", description: "Solo con modo correo." },
           nombre: { type: "string", nullable: true },
           demora: { type: "string", nullable: true },
           gratis: {
@@ -1106,10 +1148,12 @@ module.exports = {
           entrega: {
             type: "object",
             required: ["metodo"],
-            description: "Con envio, zonaEnvioId y la direccion completa son obligatorios.",
+            description:
+              "Con envio, zonaEnvioId y la direccion completa son obligatorios. Con correo, entrega.correo; a domicilio, la direccion sin provincia ni cp (van en entrega.correo); a sucursal, sin direccion.",
             properties: {
-              metodo: { type: "string", enum: ["envio", "retiro"] },
+              metodo: { type: "string", enum: ["envio", "retiro", "correo"] },
               zonaEnvioId: { type: "integer", nullable: true },
+              correo: { $ref: "#/components/schemas/EnvioCorreoEntrada" },
               direccion: {
                 type: "object",
                 nullable: true,
@@ -1306,13 +1350,24 @@ module.exports = {
           },
           entrega: {
             type: "object",
-            required: ["metodo", "zona", "direccion", "seguimiento"],
+            required: ["metodo", "zona", "correo", "direccion", "seguimiento"],
             properties: {
               metodo: { type: "string", enum: ["envio", "retiro", "en_mano"] },
               zona: {
                 type: "string",
                 nullable: true,
                 description: "Nombre de la zona. Null si es para retirar o en mano.",
+              },
+              correo: {
+                type: "object",
+                nullable: true,
+                description:
+                  "Solo en los envíos por Correo (metodo envio, sin zona). A sucursal, el código para cargarlo en MiCorreo; la dirección trae solo la provincia (letra del Correo) y el CP de la sucursal.",
+                required: ["tipo", "sucursal"],
+                properties: {
+                  tipo: { type: "string", enum: ["domicilio", "sucursal"] },
+                  sucursal: { type: "string", nullable: true, example: "X0123" },
+                },
               },
               direccion: {
                 type: "object",

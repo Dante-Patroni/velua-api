@@ -20,8 +20,15 @@ class CotizacionController {
    */
   cotizar = async (req, res) => {
     try {
-      const { items, zonaEnvioId, medioPago } = req.body;
-      res.status(200).json(await this.cotizador.cotizar({ items, zonaEnvioId, medioPago }));
+      const { items, zonaEnvioId, medioPago, correo } = req.body;
+      res.status(200).json(
+        await this.cotizador.cotizar({
+          items,
+          zonaEnvioId,
+          medioPago,
+          ...(correo !== undefined && correo !== null ? { correo, canalEnvio: "tienda" } : {}),
+        })
+      );
     } catch (error) {
       manejarErrorHttp(error, res);
     }

@@ -2084,6 +2084,299 @@
           ]
         },
         {
+          "name": "POST /cotizar con envio por Correo, apagado (D8)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "description": "Con ENVIO_CORREO_TIENDA apagado (el valor por defecto, como en el CI), un carrito con correo responde 503 ENVIO_NO_DISPONIBLE con el motivo, sin llamar al Correo (diseno-e1-tienda-correo.md).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"correo\": { \"tipo\": \"domicilio\", \"provincia\": \"X\", \"cp\": \"5000\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 503', () => pm.response.to.have.status(503));",
+                  "const r = pm.response.json();",
+                  "pm.test('Devuelve ENVIO_NO_DISPONIBLE', () => pm.expect(r.error).to.eql('ENVIO_NO_DISPONIBLE'));",
+                  "pm.test('Con el motivo DESHABILITADO', () => pm.expect(r.details).to.eql({ motivo: 'DESHABILITADO' }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /cotizar con correo y zona",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "description": "Envio por Correo y zona son dos formas distintas: juntas, 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"zonaEnvioId\": 2,\n  \"correo\": { \"tipo\": \"domicilio\", \"provincia\": \"X\", \"cp\": \"5000\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Marca correo', () => pm.expect(pm.response.json().details).to.have.property('correo'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /cotizar con correo y un costo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cotizar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cotizar"
+              ]
+            },
+            "description": "El envio lo cotiza el servidor: un costo en correo es 400 (claves exactas, T1).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"correo\": { \"tipo\": \"domicilio\", \"provincia\": \"X\", \"cp\": \"5000\", \"costo\": \"0.01\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Marca correo', () => pm.expect(pm.response.json().details).to.have.property('correo'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /pedidos con envio por Correo, apagado (D8)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pedidos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pedidos"
+              ]
+            },
+            "description": "Con el interruptor apagado, un pedido con envio por Correo responde 503 y no crea nada.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"cliente\": { \"nombre\": \"Prueba Newman\", \"email\": \"newman@ejemplo.test\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"correo\", \"correo\": { \"tipo\": \"domicilio\", \"provincia\": \"X\", \"cp\": \"5000\" }, \"direccion\": { \"calle\": \"Av. Colón\", \"numero\": \"1250\", \"ciudad\": \"Córdoba\" } },\n  \"medioPago\": \"transferencia\",\n  \"totalEsperado\": \"{{ped_total}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 503', () => pm.response.to.have.status(503));",
+                  "const r = pm.response.json();",
+                  "pm.test('Devuelve ENVIO_NO_DISPONIBLE', () => pm.expect(r.error).to.eql('ENVIO_NO_DISPONIBLE'));",
+                  "pm.test('Con el motivo DESHABILITADO', () => pm.expect(r.details).to.eql({ motivo: 'DESHABILITADO' }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /pedidos con envio por Correo y CP en la direccion",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pedidos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pedidos"
+              ]
+            },
+            "description": "Con envio por Correo el CP va solo en entrega.correo: uno en la direccion es 400 (un solo lugar para el CP que se cotiza, T1).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"cliente\": { \"nombre\": \"Prueba Newman\", \"email\": \"newman@ejemplo.test\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"correo\", \"correo\": { \"tipo\": \"domicilio\", \"provincia\": \"X\", \"cp\": \"5000\" }, \"direccion\": { \"calle\": \"Av. Colón\", \"numero\": \"1250\", \"ciudad\": \"Córdoba\", \"cp\": \"5800\" } },\n  \"medioPago\": \"transferencia\",\n  \"totalEsperado\": \"{{ped_total}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Marca el CP de la direccion', () => pm.expect(pm.response.json().details).to.have.property('entrega.direccion.cp'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /envios/sucursales, apagado (D8)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/envios/sucursales?provincia=B",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "envios",
+                "sucursales"
+              ],
+              "query": [
+                {
+                  "key": "provincia",
+                  "value": "B"
+                }
+              ]
+            },
+            "description": "Con el interruptor apagado, 503 ENVIO_NO_DISPONIBLE sin llamar al Correo."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 503', () => pm.response.to.have.status(503));",
+                  "const r = pm.response.json();",
+                  "pm.test('Devuelve ENVIO_NO_DISPONIBLE', () => pm.expect(r.error).to.eql('ENVIO_NO_DISPONIBLE'));",
+                  "pm.test('Con el motivo DESHABILITADO', () => pm.expect(r.details).to.eql({ motivo: 'DESHABILITADO' }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /envios/sucursales con una provincia que no existe",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/envios/sucursales?provincia=I",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "envios",
+                "sucursales"
+              ],
+              "query": [
+                {
+                  "key": "provincia",
+                  "value": "I"
+                }
+              ]
+            },
+            "description": "La provincia sale de la lista cerrada de 24 letras del Correo (no hay I): 400."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Marca provincia', () => pm.expect(pm.response.json().details).to.have.property('provincia'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST /pedidos con mail invalido",
           "request": {
             "method": "POST",

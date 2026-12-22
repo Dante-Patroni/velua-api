@@ -94,7 +94,7 @@ class SequelizePedidoTransaccion extends PedidoTransaccion {
 
     const variantes = await sequelize.query(
       `SELECT id, nombre, sku, precio, precio_anterior AS precioAnterior, stock, activa,
-              producto_id AS productoId
+              producto_id AS productoId, peso_gramos AS pesoGramos
          FROM variantes
         WHERE id IN (:ids)
         ORDER BY id ASC

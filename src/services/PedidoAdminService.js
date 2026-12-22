@@ -68,6 +68,12 @@ const aDetallePanel = (p, ahora) => ({
   entrega: {
     metodo: p.metodoEntrega,
     zona: p.zonaEnvio?.nombre ?? null,
+    // Envío por Correo (D5): a domicilio o a sucursal, con el código de la sucursal
+    // para cargarlo en MiCorreo. Null en los envíos por zona y en los retiros.
+    correo:
+      p.envioOrigen === "correo"
+        ? { tipo: p.envioTipo ?? null, sucursal: p.envioSucursal ?? null }
+        : null,
     direccion: direccionDe(p),
     seguimiento: p.seguimiento,
   },

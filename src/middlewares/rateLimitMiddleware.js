@@ -143,8 +143,43 @@ const limitadorCotizacionEnvio = rateLimit({
   handler: handlerLimiteSuperado,
 });
 
+/**
+ * @description Indica si una petición usa el envío por Correo: `/cotizar` con `correo`,
+ * `POST /pedidos` con `entrega.metodo: "correo"`, o las sucursales.
+ * @param {import("express").Request} req - Request de Express.
+ * @returns {boolean} true si usa el Correo.
+ */
+const usaCorreo = (req) =>
+  req.path === "/envios/sucursales" ||
+  (req.body?.correo !== undefined && req.body?.correo !== null) ||
+  req.body?.entrega?.metodo === "correo";
+
+/**
+ * Límite por IP de lo que llama al Correo desde la tienda (diseno-e1-tienda-correo.md,
+ * D3): 20 cada 5 minutos. **Una sola instancia** en `/cotizar`, `POST /pedidos` y las
+ * sucursales, así comparten la cuenta (C3: la recotización del pedido también cuenta).
+ * Lo que no usa el Correo no gasta: el carrito con retiro o con zona cotiza como hoy.
+ * Es la primera barrera; la de la cuenta de la dueña es el tope global por canal
+ * (presupuestoCorreo.js), que vale aunque el atacante rote IPs.
+ */
+const limitadorEnvioCorreo = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  limit: process.env.NODE_ENV === "production" ? 20 : 1000,
+  /**
+   * @description Lo que no usa el Correo no cuenta.
+   * @param {import("express").Request} req - Request de Express.
+   * @returns {boolean} true si se saltea.
+   */
+  skip: (req) => !usaCorreo(req),
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: handlerLimiteSuperado,
+});
+
 module.exports = {
   handlerLimiteSuperado,
+  limitadorEnvioCorreo,
+  usaCorreo,
   limitadorCotizacionEnvio,
   limitadorLogin,
   limitadorGlobal,

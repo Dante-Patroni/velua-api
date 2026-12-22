@@ -67,6 +67,9 @@ const ERROR_HTTP_MAP = {
   // 503
   PROCESADOR_NO_CONFIGURADO: 503,
   MEDIO_PAGO_NO_DISPONIBLE: 503,
+  // El envío por Correo no se puede cotizar ahora (apagado, sin peso, el Correo no
+  // responde, tope lleno): `details.motivo` dice cuál, con un código propio.
+  ENVIO_NO_DISPONIBLE: 503,
 };
 
 /**

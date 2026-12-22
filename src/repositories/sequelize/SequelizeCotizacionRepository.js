@@ -48,6 +48,8 @@ class SequelizeCotizacionRepository extends CotizacionRepository {
         "stock",
         "activa",
         "productoId",
+        // El peso arma el paquete del envío por Correo (calcularPaquete).
+        "pesoGramos",
         [literal(sqlEsSet("Variante")), "esSet"],
       ],
       include: [
