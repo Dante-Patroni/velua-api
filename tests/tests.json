@@ -2042,6 +2042,48 @@
           ]
         },
         {
+          "name": "POST /pedidos zona gratis con CP de otra provincia (C1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pedidos",
+              "host": ["{{base_url}}"],
+              "path": ["pedidos"]
+            },
+            "description": "La zona de Rio Cuarto ($0) solo llega a sus CP (zonas_envio.cps_permitidos): elegirla con una direccion de Salta da 400 y no crea nada (diseno-e1-tienda-correo.md, D9, C1).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"varianteId\": {{ped_variante_id}}, \"cantidad\": 1 }],\n  \"cliente\": { \"nombre\": \"Prueba Newman\", \"email\": \"newman@ejemplo.test\", \"telefono\": \"358 400-0000\" },\n  \"entrega\": { \"metodo\": \"envio\", \"zonaEnvioId\": 1, \"direccion\": { \"calle\": \"Caseros\", \"numero\": \"100\", \"ciudad\": \"Salta\", \"provincia\": \"Salta\", \"cp\": \"4400\" } },\n  \"medioPago\": \"transferencia\",\n  \"totalEsperado\": \"{{ped_total}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "const r = pm.response.json();",
+                  "pm.test('Devuelve DATOS_INVALIDOS', () => pm.expect(r.error).to.eql('DATOS_INVALIDOS'));",
+                  "pm.test('Marca el CP de la direccion', () => pm.expect(r.details).to.have.property('entrega.direccion.cp'));",
+                  "pm.test('No marca otros campos', () => pm.expect(Object.keys(r.details)).to.eql(['entrega.direccion.cp']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "POST /pedidos con mail invalido",
           "request": {
             "method": "POST",

@@ -136,7 +136,7 @@ const PEDIDOS = [
       email: "valentina@ejemplo.test",
       telefono: "358 401-9988",
     },
-    entrega: { metodo: "envio", zona: "Río Cuarto y alrededores" },
+    entrega: { metodo: "envio", zona: "Río Cuarto" },
     direccion: {
       calle: "Constitución",
       numero: "1020",

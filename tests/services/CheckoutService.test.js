@@ -456,6 +456,64 @@ describe("CheckoutService", () => {
     });
   });
 
+  describe("la zona tiene que llegar al CP de la dirección (D9, C1)", () => {
+    const EN_MANO = {
+      id: 1,
+      nombre: "Río Cuarto",
+      costo: "0.00",
+      activa: true,
+      cpsPermitidos: "5800",
+    };
+    /** Entrega en la zona gratis, con el CP que diga el test. */
+    const enMano = (cp) =>
+      entrada({
+        entrega: {
+          metodo: "envio",
+          zonaEnvioId: 1,
+          direccion: { calle: "Sobremonte", numero: "1200", ciudad: "X", provincia: "X", cp },
+        },
+        totalEsperado: "17000.00",
+      });
+
+    it("la zona gratis con una dirección de Salta: rechaza y no toca el stock", async () => {
+      const repo = crearRepositorio({ zonas: [EN_MANO] });
+
+      await expect(servicioCon(repo).crearPedido(enMano("4400"))).rejects.toMatchObject({
+        message: "DATOS_INVALIDOS",
+        details: { "entrega.direccion.cp": expect.any(String) },
+      });
+      expect(repo.estado.pedidos).toHaveLength(0);
+      expect(repo.estado.variantes[0].stock).toBe(variante().stock);
+      expect(repo.tx.descontarStock).not.toHaveBeenCalled();
+    });
+
+    it("la zona gratis con un CP de su lista: crea el pedido sin costo de envío", async () => {
+      const repo = crearRepositorio({ zonas: [EN_MANO] });
+
+      const r = await servicioCon(repo).crearPedido(enMano("5800"));
+
+      expect(r.total).toBe("17000.00");
+      expect(repo.estado.pedidos[0]).toMatchObject({ zonaEnvioId: 1, costoEnvio: "0.00" });
+    });
+
+    it("una zona gratis sin lista no llega a ningún CP", async () => {
+      const repo = crearRepositorio({ zonas: [{ ...EN_MANO, cpsPermitidos: null }] });
+
+      await expect(servicioCon(repo).crearPedido(enMano("5800"))).rejects.toThrow(
+        "DATOS_INVALIDOS"
+      );
+      expect(repo.estado.pedidos).toHaveLength(0);
+    });
+
+    it("una zona paga sin lista sigue andando como hasta hoy", async () => {
+      const repo = crearRepositorio();
+
+      const r = await servicioCon(repo).crearPedido(entrada());
+
+      expect(r.total).toBe("23500.00");
+    });
+  });
+
   describe("validación de forma", () => {
     it("exige un medio de pago conocido", async () => {
       const repo = crearRepositorio();
@@ -899,6 +957,33 @@ describe("registrarVentaDelPanel", () => {
         direccionCalle: "Sobremonte",
         costoEnvio: "6500.00",
       });
+    });
+
+    it("la venta del panel también respeta la zona atada al CP (núcleo compartido)", async () => {
+      const repo = crearRepositorio({
+        zonas: [
+          { id: 1, nombre: "Río Cuarto", costo: "0.00", activa: true, cpsPermitidos: "5800" },
+        ],
+      });
+      const aSalta = venta({
+        entrega: {
+          metodo: "envio",
+          zonaEnvioId: 1,
+          direccion: {
+            calle: "Caseros",
+            numero: "100",
+            ciudad: "Salta",
+            provincia: "Salta",
+            cp: "4400",
+          },
+        },
+      });
+
+      await expect(registrar(repo, aSalta)).rejects.toMatchObject({
+        message: "DATOS_INVALIDOS",
+        details: { "entrega.direccion.cp": expect.any(String) },
+      });
+      expect(repo.estado.pedidos).toHaveLength(0);
     });
   });
 

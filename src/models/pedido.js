@@ -103,6 +103,11 @@ module.exports = (sequelize) => {
       // Por defecto false; las ventas del panel, siempre false (C14 a C16).
       consentimientoMeta: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       consentimientoMetaVersion: { type: DataTypes.STRING(20), allowNull: true },
+      // Cómo se cotizó el envío (claude/diseno-e1-tienda-correo.md, D5). Null en los
+      // pedidos anteriores al envío por Correo en la tienda.
+      envioTipo: { type: DataTypes.ENUM("domicilio", "sucursal"), allowNull: true },
+      envioSucursal: { type: DataTypes.STRING(20), allowNull: true },
+      envioOrigen: { type: DataTypes.ENUM("zona", "correo"), allowNull: true },
     },
     {
       sequelize,
