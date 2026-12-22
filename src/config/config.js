@@ -10,6 +10,16 @@ const base = {
   seederStorage: "sequelize",
   seederStorageTableName: "SequelizeData",
   define: { underscored: true, timestamps: false },
+  // Siempre por TLS, también en local y en el CI: MySQL 9 autentica con
+  // caching_sha2_password, que sin TLS necesita la clave pública RSA del servidor, y
+  // mysql2 >= 3.25 ya no la pide por una conexión sin cifrar (la podría cambiar
+  // cualquiera en el camino y quedarse con la contraseña). La alternativa,
+  // allowPublicKeyRetrieval, acepta ese riesgo: no se usa. Así local y CI conectan
+  // igual que producción. El certificado no se verifica todavía (hallazgo abierto
+  // del PLAN, §10).
+  dialectOptions: {
+    ssl: { rejectUnauthorized: false },
+  },
 };
 
 // Producción: datos de conexión separados (no una URL) para que la API y las
@@ -20,9 +30,6 @@ const produccion = {
   port: process.env.DB_PORT,
   database: process.env.DB_DATABASE,
   logging: false,
-  dialectOptions: {
-    ssl: { rejectUnauthorized: false },
-  },
   pool: { max: 5, min: 0, acquire: 30000, idle: 10000 },
 };
 
