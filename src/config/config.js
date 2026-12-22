@@ -10,6 +10,21 @@ const base = {
   seederStorage: "sequelize",
   seederStorageTableName: "SequelizeData",
   define: { underscored: true, timestamps: false },
+  // Siempre por TLS, también en local y en el CI, para conectar igual que
+  // producción: MySQL 9 autentica con caching_sha2_password, que sin TLS necesita la
+  // clave pública RSA del servidor, y mysql2 >= 3.25 ya no la pide por una conexión
+  // sin cifrar.
+  //
+  // Qué protege y qué no, mientras rejectUnauthorized sea false: cifra la conexión
+  // contra alguien que SOLO ESCUCHA, pero no autentica al servidor. Alguien que se
+  // pone en el medio presenta su propio certificado, el cliente lo acepta y recibe la
+  // contraseña por ese canal: el mismo riesgo que allowPublicKeyRetrieval. El control
+  // que falta es verificar el certificado (rejectUnauthorized: true con la CA del
+  // servidor; backlog, prioridad alta). Hoy lo acota la red: en producción, la red
+  // interna de Railway; en local y en el CI, la misma máquina.
+  dialectOptions: {
+    ssl: { rejectUnauthorized: false },
+  },
 };
 
 // Producción: datos de conexión separados (no una URL) para que la API y las
@@ -20,9 +35,6 @@ const produccion = {
   port: process.env.DB_PORT,
   database: process.env.DB_DATABASE,
   logging: false,
-  dialectOptions: {
-    ssl: { rejectUnauthorized: false },
-  },
   pool: { max: 5, min: 0, acquire: 30000, idle: 10000 },
 };
 
