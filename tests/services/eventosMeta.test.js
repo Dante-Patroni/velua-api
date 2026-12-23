@@ -50,6 +50,23 @@ describe("resolverConsentimiento (C14, C15, condición 1)", () => {
     expect(resolverConsentimiento(true, "1").consentimientoMeta).toBe(true);
   });
 
+  it.each(["1", "2"])(
+    "la versión %s está publicada: con true se guarda con su versión",
+    (version) => {
+      expect(resolverConsentimiento(true, version)).toEqual({
+        consentimientoMeta: true,
+        consentimientoMetaVersion: version,
+      });
+    }
+  );
+
+  it("una versión que todavía no se publicó no cuenta, y la compra sigue", () => {
+    expect(resolverConsentimiento(true, "3")).toEqual({
+      consentimientoMeta: false,
+      consentimientoMetaVersion: null,
+    });
+  });
+
   it.each([
     ["rechazó", false, "1"],
     ["sin elección", undefined, undefined],

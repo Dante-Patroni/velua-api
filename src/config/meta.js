@@ -93,8 +93,16 @@ function leerConfigMeta(env = process.env) {
  * condición 2 del mentor: el alcance va por versión). Una versión nueva entra acá
  * solo si su texto también describe este envío. Una que no está en la lista se toma
  * como «no consintió» (condición 1): nunca rompe la compra.
+ *
+ * Cada versión de la lista tiene en docs/privacidad/versiones.md el texto exacto de
+ * sus dos capas (el aviso y «Más información») y la fecha en que se publicó: es la
+ * evidencia de qué aceptó la clienta cuyo pedido guarda esa versión.
+ * - "1": aviso con el detalle técnico (21/12/2026).
+ * - "2": aviso en lenguaje simple; el mail en clave se explica en «Más información».
+ *   Sigue valiendo el "1": quien lo aceptó aceptó un texto que describía este mismo
+ *   envío. Se saca una versión solo si cambia lo que se manda (por ejemplo, con el píxel).
  */
-const VERSIONES_PRIVACIDAD = Object.freeze(["1"]);
+const VERSIONES_PRIVACIDAD = Object.freeze(["1", "2"]);
 
 /** La configuración del proceso, leída una vez al cargar. */
 const configMeta = leerConfigMeta();
