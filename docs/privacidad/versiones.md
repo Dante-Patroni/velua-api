@@ -46,9 +46,9 @@ Reglas:
 
 > **Tu privacidad nos importa 💚**
 > Queremos mejorar nuestra tienda y saber si nuestros anuncios llegan a las personas interesadas en nuestros productos.
-> Si aceptás, compartiremos con Facebook e Instagram información sobre tus compras para medir el resultado de nuestros anuncios. Podés comprar igualmente si preferís no hacerlo.
+> Si aceptás, compartiremos con Facebook e Instagram información sobre tus compras para medir el resultado de nuestros anuncios. Podés comprar igualmente si preferís no aceptar.
 >
-> [No, gracias] [Sí, acepto] · Más información
+> [No, gracias] [Sí, acepto] · Más información sobre el uso de tus datos
 >
 > (Los dos botones con el mismo estilo.)
 
