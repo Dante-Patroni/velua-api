@@ -1188,7 +1188,7 @@ module.exports = {
           },
           versionPrivacidad: {
             type: "string",
-            example: "1",
+            example: "2",
             description:
               "Versión del texto de privacidad que vio. Si no es una versión publicada, el consentimiento se guarda como false (la compra sigue igual).",
           },
