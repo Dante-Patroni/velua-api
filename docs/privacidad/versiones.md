@@ -13,6 +13,7 @@ Reglas:
 ## Versión 1
 
 **Publicada:** 21/12/2026 (velua-web #77, `d5ea95e`).
+**Se mostró hasta:** 26/12/2026, cuando la reemplazó la versión 2. Sigue valiendo para quien la aceptó.
 **En la lista de la API:** sí.
 
 ### Capa 1: aviso
@@ -23,6 +24,8 @@ Reglas:
 
 ### Capa 2: «Más información», sección Privacidad
 
+> **Privacidad**
+>
 > **Qué datos pedimos y para qué.** Para tu pedido: nombre, mail y teléfono (obligatorios, sin ellos no podemos tomarlo), DNI (opcional) y, si es con envío, la dirección. Los usamos solo para preparar y entregar tu pedido, avisarte cómo va y emitir la factura. **No los vendemos.** Si lo aceptás en el aviso de privacidad, cuando se aprueba el pago de una compra hecha en la tienda le avisamos a **Meta** (Facebook e Instagram) que hubo una compra, con el importe, tu mail convertido en un código (hash), que no viaja legible y que Meta usa para reconocer tu cuenta, y el tipo de navegador y dispositivo que usás, para medir nuestros anuncios. Meta puede relacionar esa compra con tu cuenta de Facebook o Instagram, según su propia política de privacidad. Meta no recibe tu nombre, teléfono, DNI, dirección ni qué productos compraste. Si no lo aceptás, no le enviamos nada y comprás igual. Podés cambiar tu elección cuando quieras desde «Preferencias de privacidad», al pie de la página: el cambio vale para las compras siguientes, y lo que ya se envió de compras anteriores no se puede retirar de Meta desde la tienda. No hay cuentas de cliente: el carrito y tu elección del aviso de privacidad quedan guardados solo en tu navegador.
 >
 > **Quién más los recibe.** Lo necesario para cumplir con tu pedido: **Mercado Pago**, si pagás por ahí; **la empresa de envíos**, tu nombre y dirección; y los **proveedores técnicos** que alojan la tienda y envían los mails (**Railway, Vercel y Resend**). Y, solo si lo aceptaste, **Meta Platforms, Inc.**, con sede en Estados Unidos, para medir los anuncios, como se explica arriba.
@@ -37,8 +40,9 @@ Reglas:
 
 ## Versión 2
 
-**Publicada:** _pendiente: se completa con la fecha del deploy de velua-web que pone `VERSION_PRIVACIDAD = "2"`._
-**En la lista de la API:** sí (desde este cambio, para que esté antes que la tienda).
+**Publicada:** 26/12/2026 (velua-web #81, `5fde8cd`). Desde ese deploy, el aviso es una barra fija en la base de la pantalla y va primero en el HTML; la versión no cambia por eso, porque el texto es el mismo.
+**En la lista de la API:** sí, desde el 23/12/2026 (velua-api #153, `c4725c3`), antes que la tienda.
+**Huella en velua-web** (`src/privacidad/huellas.test.tsx`): `1ae764982157fa4eaeabd5f8795b8638d9abf55b00eb6e2eb02039248a391260`.
 
 **Decisión (Dante, 23/12/2026), aceptada por el mentor como aviso en capas:** la primera capa va en lenguaje simple y corto, para un público que incluye muchas personas mayores. Dice que sale información de las compras de la clienta hacia Facebook e Instagram; la identificación por el mail en clave se explica en la segunda capa, a un toque. Si la primera capa se entiende como más de lo que se manda (los productos, que no van), el error es hacia el lado seguro. No es asesoramiento legal.
 
@@ -54,4 +58,4 @@ Reglas:
 
 ### Capa 2: «Más información», sección Privacidad
 
-Igual a la de la versión 1, sin cambios.
+Igual a la de la versión 1, sin cambios (con su título «Privacidad»).
