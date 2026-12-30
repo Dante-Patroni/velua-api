@@ -94,6 +94,11 @@ const MOTIVO_DESCUENTO = `DESCUENTO_TRANSFERENCIA tiene que ser un entero de 0 a
 /**
  * @description Valida el descuento por transferencia. Es una sola regla para la
  * tienda y para el panel: ausente o vacío es 0; si no, un entero de 0 a 20.
+ *
+ * **La tienda anuncia este porcentaje con texto fijo:** velua-web, `OFERTAS_TIENDA` en
+ * `src/lib/mappings.ts` (la franja de arriba). Si cambiás la variable en Railway,
+ * cambiá la franja en el mismo momento: una oferta publicada obliga a cumplirla.
+ * Backlog: exponer el porcentaje en una ruta pública para que la franja lo lea.
  * @param {Object} env - Variables de entorno.
  * @returns {{valido: boolean, descuento: number}} Si es válido y cuánto vale.
  */

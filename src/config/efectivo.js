@@ -6,6 +6,11 @@ const { DESCUENTO_MAXIMO } = require("./transferencia");
  * ofrece, aunque esté habilitado acá. Habilitado no significa permitido para
  * cualquier ruta; la autorización la decide la ruta del panel.
  *
+ * **La tienda anuncia este porcentaje con texto fijo:** velua-web, `OFERTAS_TIENDA` en
+ * `src/lib/mappings.ts` (la franja de arriba). Si cambiás la variable en Railway,
+ * cambiá la franja en el mismo momento: una oferta publicada obliga a cumplirla.
+ * Backlog: exponer el porcentaje en una ruta pública para que la franja lo lea.
+ *
  * Falla cerrado: un `DESCUENTO_EFECTIVO` inválido deshabilita el efectivo en vez
  * de tomarlo como 0. Un "10.5" leído como 0 % cobraría de más sin que nadie lo
  * note; deshabilitado, el error se ve en el log y en el panel.
