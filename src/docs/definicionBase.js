@@ -423,13 +423,19 @@ module.exports = {
       OpcionSetPublica: {
         type: "object",
         description: "Una opción de una parte. Dice si hay, nunca cuánto.",
-        required: ["varianteId", "producto", "variante", "hayStock"],
+        required: ["varianteId", "producto", "variante", "hayStock", "imagen"],
         additionalProperties: false,
         properties: {
           varianteId: { type: "integer", example: 12 },
           producto: { type: "string", example: "Jabón de lavanda" },
           variante: { type: "string", example: "100 g" },
           hayStock: { type: "boolean" },
+          imagen: {
+            allOf: [{ $ref: "#/components/schemas/Imagen" }],
+            nullable: true,
+            description:
+              "Primera foto del producto de esta opción (la de menor orden). Null si no tiene fotos. El tamaño lo pide el frontend a Cloudinary.",
+          },
         },
       },
       ComponentePedido: {

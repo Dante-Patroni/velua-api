@@ -189,11 +189,17 @@ class SequelizeCatalogoRepository extends CatalogoRepository {
    * dos reglas verían días distintos (revisión del diseño H8-3, A1). Lo prueba
    * scripts/probar-catalogo-sets.js con un día inyectado.
    *
-   * Tres consultas por llamada, sea cual sea la cantidad de sets (Y8).
+   * **La foto de cada opción** (claude/diseno-fotos-opciones-set.md, F1) es la primera
+   * del producto según `orden` (desempate por `id`), y se busca **solo para las opciones
+   * vendibles**: una opción oculta no expone ni su nombre ni su foto. Solo `url` y `alt`
+   * (F2): nunca `public_id`.
+   *
+   * Cuatro consultas por llamada como máximo, sea cual sea la cantidad de sets (Y8, F5).
    * @param {number[]} varianteIds - Variantes a mirar (sets o no).
    * @param {string} hoy - Día de negocio (AAAA-MM-DD).
    * @returns {Promise<Map<number, Array<{id: number, nombre: string, cantidad: number,
-   *   opciones: Array<{id: number, producto: string, variante: string, stock: number}>}>>>}
+   *   opciones: Array<{id: number, producto: string, variante: string, stock: number,
+   *   imagen: {url: string, alt: (string|null)}|null}>}>>>}
    *   Partes de cada variante que es set, en orden; las opciones, por id.
    * @throws {Error} FECHA_INVALIDA si `hoy` no es un día.
    */
@@ -222,7 +228,7 @@ class SequelizeCatalogoRepository extends CatalogoRepository {
       ids.length === 0
         ? []
         : await sequelize.query(
-            `SELECT v.id, v.nombre AS variante, v.stock, pr.nombre AS producto
+            `SELECT v.id, v.nombre AS variante, v.stock, pr.nombre AS producto, pr.id AS productoId
                FROM variantes v
                JOIN productos pr ON pr.id = v.producto_id
               WHERE v.id IN (:ids)
@@ -235,6 +241,20 @@ class SequelizeCatalogoRepository extends CatalogoRepository {
             { ...SELECT, replacements: { ids, hoy } }
           );
     const porId = new Map(vendibles.map((o) => [o.id, o]));
+    const productos = [...new Set(vendibles.map((o) => o.productoId))];
+    const fotos =
+      productos.length === 0
+        ? []
+        : await sequelize.query(
+            `SELECT t.producto_id AS productoId, t.url, t.alt
+               FROM (SELECT i.producto_id, i.url, i.alt,
+                            ROW_NUMBER() OVER (PARTITION BY i.producto_id ORDER BY i.orden, i.id) AS n
+                       FROM imagenes_producto i
+                      WHERE i.producto_id IN (:productos)) t
+              WHERE t.n = 1`,
+            { ...SELECT, replacements: { productos } }
+          );
+    const fotoDe = new Map(fotos.map((f) => [f.productoId, { url: f.url, alt: f.alt ?? null }]));
 
     for (const setId of sets) {
       porSet.set(
@@ -248,7 +268,13 @@ class SequelizeCatalogoRepository extends CatalogoRepository {
             .sort((a, b) => a - b)
             .map((id) => {
               const o = porId.get(id);
-              return { id: o.id, producto: o.producto, variante: o.variante, stock: o.stock };
+              return {
+                id: o.id,
+                producto: o.producto,
+                variante: o.variante,
+                stock: o.stock,
+                imagen: fotoDe.get(o.productoId) ?? null,
+              };
             }),
         }))
       );
