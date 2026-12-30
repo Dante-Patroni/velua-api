@@ -434,7 +434,8 @@
           "varianteId",
           "producto",
           "variante",
-          "hayStock"
+          "hayStock",
+          "imagen"
         ],
         "additionalProperties": false,
         "properties": {
@@ -452,6 +453,15 @@
           },
           "hayStock": {
             "type": "boolean"
+          },
+          "imagen": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Imagen"
+              }
+            ],
+            "nullable": true,
+            "description": "Primera foto del producto de esta opción (la de menor orden). Null si no tiene fotos. El tamaño lo pide el frontend a Cloudinary."
           }
         }
       },

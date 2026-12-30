@@ -39,7 +39,8 @@ const hayStockDe = (variante, sets) =>
 
 /**
  * @description Las partes de un set para la ficha. **K5:** de cada opción sale si hay,
- * nunca cuánto (el número de stock queda para el panel).
+ * nunca cuánto (el número de stock queda para el panel). La foto, solo `url` y `alt`
+ * (F2), o null si el producto no tiene.
  * @param {Array<Object>} partes - Partes públicas del repositorio.
  * @returns {Array<Object>} Partes con el contrato ParteSetPublica.
  */
@@ -53,6 +54,7 @@ const mapearPartes = (partes) =>
       producto: o.producto,
       variante: o.variante,
       hayStock: o.stock > 0,
+      imagen: o.imagen ? { url: o.imagen.url, alt: o.imagen.alt ?? null } : null,
     })),
   }));
 

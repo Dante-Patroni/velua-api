@@ -17,6 +17,10 @@
  *    de la fecha real.
  * 4. **Y7:** la grilla muestra el set con stock si se puede armar, aunque su
  *    variante tenga stock 0, y sin stock cuando no alcanza.
+ * 5. **Fotos de las opciones (claude/diseno-fotos-opciones-set.md):** cada opción
+ *    vendible trae la primera foto de su producto según `orden` (desempate por `id`),
+ *    solo con `url` y `alt`; sin fotos, null. Una opción oculta con foto no aparece,
+ *    así que su foto tampoco (F1).
  *
  * Crea sus propias filas y las borra al terminar.
  *
@@ -156,6 +160,21 @@ const exigir = (condicion, mensaje) => {
       }
       return id;
     };
+    // 5. Fotos: A con tres (la primera es la de orden 1 y menor id), F sin fotos, y C
+    // (despublicado) con una foto que no tiene que salir en ningún lado.
+    const foto = (productoId, nombre, orden) =>
+      db.ImagenProducto.create({
+        productoId,
+        url: `https://res.cloudinary.com/prueba/image/upload/v1/${marca}/${nombre}.png`,
+        alt: nombre === "a-sin-alt" ? null : `alt ${nombre}`,
+        orden,
+        publicId: `${marca}/${nombre}`,
+      });
+    await foto(opciones.vendible.producto.id, "a-orden-2", 2);
+    await foto(opciones.vendible.producto.id, "a-orden-1-primera", 1);
+    await foto(opciones.vendible.producto.id, "a-orden-1-segunda", 1);
+    await foto(opciones.despublicado.producto.id, "c-oculto", 1);
+
     const parteId = await parte(
       set.v.id,
       "Jabones",
@@ -260,6 +279,29 @@ const exigir = (condicion, mensaje) => {
     console.log(
       "✓ 4: la grilla muestra el set con stock si se puede armar, aunque el suyo sea 0 (Y7)"
     );
+
+    // 5. Las fotos (de la ficha del día HOY, antes de cambiar stocks).
+    const porId = new Map(hoy.variante.partes[0].opciones.map((o) => [o.varianteId, o]));
+    const fotoA = porId.get(opciones.vendible.v.id)?.imagen;
+    exigir(
+      fotoA?.url?.endsWith(`/${marca}/a-orden-1-primera.png`),
+      `5: la foto de A no es la primera por orden e id: ${JSON.stringify(fotoA)}`
+    );
+    exigir(
+      JSON.stringify(Object.keys(fotoA).sort()) === JSON.stringify(["alt", "url"]),
+      `5: la foto de A trae claves de más: ${JSON.stringify(fotoA)}`
+    );
+    exigir(
+      porId.get(opciones.hoy.v.id)?.imagen === null,
+      "5: una opción sin fotos tiene que traer imagen null"
+    );
+    exigir(
+      !JSON.stringify(hoy.variante).includes("c-oculto"),
+      "5: la foto de una opción oculta aparece en la ficha"
+    );
+    console.log(
+      "✓ 5: cada opción trae la primera foto de su producto, solo url y alt; la de una oculta no sale (F1, F2)"
+    );
   } catch (error) {
     fallo = error;
   } finally {
@@ -276,6 +318,7 @@ const exigir = (condicion, mensaje) => {
           }
         );
       }
+      await db.ImagenProducto.destroy({ where: { productoId: ids } });
       await db.Variante.destroy({ where: { productoId: ids } });
       await db.Producto.destroy({ where: { id: ids } });
     }

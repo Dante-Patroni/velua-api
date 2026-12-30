@@ -33,7 +33,17 @@ const producto = (variantes) => ({
   imagenes: [],
 });
 
-const opcion = (id, stock) => ({ id, producto: `Jabón ${id}`, variante: "100 g", stock });
+const FOTO_12 = {
+  url: "https://res.cloudinary.com/demo/image/upload/v1/velua/12.png",
+  alt: "Jabón 12",
+};
+const opcion = (id, stock, imagen = id === 12 ? FOTO_12 : null) => ({
+  id,
+  producto: `Jabón ${id}`,
+  variante: "100 g",
+  stock,
+  imagen,
+});
 
 /** Elegí 2 jabones entre 12 y 13, y 1 extra (15). */
 const partes = ({ s12 = 5, s13 = 5, s15 = 5 } = {}) => [
@@ -71,15 +81,35 @@ describe("Catálogo con sets: la ficha", () => {
           nombre: "Jabones",
           cantidad: 2,
           opciones: [
-            { varianteId: 12, producto: "Jabón 12", variante: "100 g", hayStock: true },
-            { varianteId: 13, producto: "Jabón 13", variante: "100 g", hayStock: true },
+            {
+              varianteId: 12,
+              producto: "Jabón 12",
+              variante: "100 g",
+              hayStock: true,
+              imagen: FOTO_12,
+            },
+            {
+              varianteId: 13,
+              producto: "Jabón 13",
+              variante: "100 g",
+              hayStock: true,
+              imagen: null,
+            },
           ],
         },
         {
           id: 8,
           nombre: "Extra",
           cantidad: 1,
-          opciones: [{ varianteId: 15, producto: "Jabón 15", variante: "100 g", hayStock: true }],
+          opciones: [
+            {
+              varianteId: 15,
+              producto: "Jabón 15",
+              variante: "100 g",
+              hayStock: true,
+              imagen: null,
+            },
+          ],
         },
       ],
     });
@@ -95,9 +125,50 @@ describe("Catálogo con sets: la ficha", () => {
     );
     expect(Object.keys(v.partes[0]).sort()).toEqual(["cantidad", "id", "nombre", "opciones"]);
     expect(Object.keys(v.partes[0].opciones[0]).sort()).toEqual(
-      ["hayStock", "producto", "variante", "varianteId"].sort()
+      ["hayStock", "imagen", "producto", "variante", "varianteId"].sort()
     );
     expect(JSON.stringify(v)).not.toMatch(/stock"?\s*:\s*\d/i);
+  });
+
+  it("F2: la foto de la opción lleva solo url y alt, aunque el repositorio traiga más", async () => {
+    const conDeMas = { ...FOTO_12, public_id: "velua/12", orden: 1, productoId: 9 };
+    const { servicio } = armar(
+      [producto([variante(SET, { stock: 0 })])],
+      new Map([
+        [SET, [{ id: 7, nombre: "Jabones", cantidad: 1, opciones: [opcion(12, 5, conDeMas)] }]],
+      ])
+    );
+
+    const [v] = (await servicio.obtenerProductoPorSlug("set-navidad")).variantes;
+
+    expect(v.partes[0].opciones[0].imagen).toEqual(FOTO_12);
+    expect(JSON.stringify(v)).not.toMatch(/public_id|publicId/);
+  });
+
+  it("F2: una foto sin alt sale con alt null, y sin foto, imagen null", async () => {
+    const { servicio } = armar(
+      [producto([variante(SET, { stock: 0 })])],
+      new Map([
+        [
+          SET,
+          [
+            {
+              id: 7,
+              nombre: "Jabones",
+              cantidad: 1,
+              opciones: [opcion(12, 5, { url: FOTO_12.url }), opcion(13, 5, null)],
+            },
+          ],
+        ],
+      ])
+    );
+
+    const [v] = (await servicio.obtenerProductoPorSlug("set-navidad")).variantes;
+
+    expect(v.partes[0].opciones.map((o) => o.imagen)).toEqual([
+      { url: FOTO_12.url, alt: null },
+      null,
+    ]);
   });
 
   it.each([
