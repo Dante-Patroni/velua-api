@@ -14264,7 +14264,8 @@
                   "pm.test('Claves exactas de la parte', () => pm.expect(Object.keys(parte).sort()).to.eql(['cantidad','id','nombre','opciones']));",
                   "pm.test('La parte es la configurada', () => { pm.expect(parte.id).to.eql(Number(pm.collectionVariables.get('h83_parte_id'))); pm.expect(parte.cantidad).to.eql(2); });",
                   "pm.test('C13: solo la opción que se vende; el producto desactivado no aparece', () => pm.expect(parte.opciones.map((o) => o.varianteId)).to.eql([Number(pm.collectionVariables.get('h83_a_id'))]));",
-                  "pm.test('K5: claves exactas de la opción, sin número de stock', () => pm.expect(Object.keys(parte.opciones[0]).sort()).to.eql(['hayStock','producto','variante','varianteId']));",
+                  "pm.test('K5: claves exactas de la opción, sin número de stock', () => pm.expect(Object.keys(parte.opciones[0]).sort()).to.eql(['hayStock','imagen','producto','variante','varianteId']));",
+                  "pm.test('F2: la foto de cada opción es null o trae solo url y alt', () => parte.opciones.forEach((o) => { if (o.imagen !== null) pm.expect(Object.keys(o.imagen).sort()).to.eql(['alt','url']); }));",
                   "pm.test('El oculto no aparece ni por nombre', () => pm.expect(pm.response.text()).to.not.include('Oculto ' + pm.collectionVariables.get('h83_marca')));"
                 ]
               }
